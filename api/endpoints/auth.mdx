@@ -1,7 +1,7 @@
 ---
 title: "Authentication Endpoints: Login, Register, and Session"
 sidebarTitle: "Auth"
-description: "REST endpoints under /api/auth for user registration, login, logout, and retrieving the current session. Also covers /api/perfil for profile updates."
+description: "REST endpoints under /api/auth for registration, login, logout, and session retrieval. Covers /api/perfil for profile and password management."
 ---
 
 The authentication system in NuestraVoz — Campus Virtual is built on Supabase Auth and uses an HTTP-only session cookie (`nuestravoz_session`) to persist login state. All public endpoints (`/register`, `/login`, `/logout`) require no credentials. Endpoints marked **requireAuth** validate the session cookie on every request and reject unauthenticated calls with `401 Unauthorized`. Profile management is handled through the separate `/api/perfil` route, which shares the same auth middleware.
@@ -329,16 +329,63 @@ const { data } = await res.json();
 
 ---
 
+## POST /api/perfil/avatar
+
+Uploads a new avatar image for the authenticated user. The file is stored in the `avatars` Supabase Storage bucket and the resulting public URL is written to the `avatar_url` field of the profile. Accepts any common image format; maximum file size is **5 MB**. The request must use `multipart/form-data` encoding.
+
+**Auth:** `requireAuth` — valid session cookie required.
+
+### Request body
+
+Send as `multipart/form-data`.
+
+<ParamField body="avatar" type="file" required>
+  The image file to upload. Maximum size: 5 MB.
+</ParamField>
+
+### Response — `200 OK`
+
+<ResponseField name="data" type="object">
+  Returns the updated `Profile` record with the new `avatar_url` populated.
+</ResponseField>
+
+### Error responses
+
+| Status | Meaning |
+|--------|---------|
+| `400`  | No file included in the request. |
+| `400`  | Supabase Storage upload error. |
+| `401`  | No valid session cookie. |
+
+### Example
+
+```bash
+curl -X POST https://api.nuestravoz.edu.ar/api/perfil/avatar \
+  --cookie "nuestravoz_session=<token>" \
+  -F "avatar=@/path/to/photo.jpg"
+```
+
+```json
+{
+  "data": {
+    "id": "e3c1a4f0-...",
+    "avatar_url": "https://<project>.supabase.co/storage/v1/object/public/avatars/e3c1a4f0-.../avatar.jpg"
+  }
+}
+```
+
+---
+
 ## POST /api/perfil/password
 
-Changes the password for the authenticated user. The request must supply the current password (`password`) for verification context and the desired new password (`newPassword`). The actual update is applied via Supabase Auth admin API.
+Changes the password for the authenticated user. The request must supply the current password (`password`) for schema validation context and the desired new password (`newPassword`). The actual update is applied via the Supabase Auth admin API.
 
 **Auth:** `requireAuth` — valid session cookie required.
 
 ### Request body
 
 <ParamField body="password" type="string" required>
-  Current password. Minimum 6 characters. Passed for schema validation; the server uses the admin API to apply the change.
+  Current password. Minimum 6 characters.
 </ParamField>
 
 <ParamField body="newPassword" type="string" required>

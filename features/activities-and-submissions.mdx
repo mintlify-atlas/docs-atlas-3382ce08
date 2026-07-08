@@ -1,10 +1,10 @@
 ---
 title: "Activities, Submissions, and Automated Form Grading"
 sidebarTitle: "Activities & Submissions"
-description: "NuestraVoz supports two activity types: simple file submissions and auto-graded online forms. Teachers set deadlines, manage late submissions, and assign grades 1–10."
+description: "NuestraVoz supports four activity types, two enabled. File submissions are teacher-graded; formulario activities are auto-scored on a fixed 10-point scale."
 ---
 
-Activities (actividades) are the primary assessment tool inside each virtual classroom. NuestraVoz offers two distinct activity types — a straightforward file upload and a fully auto-graded online form — both managed through the same lifecycle of states and the same deadline and late-submission controls.
+Activities (actividades) are the primary assessment tool inside each virtual classroom. NuestraVoz offers two currently-enabled activity types — a straightforward file upload and a fully auto-graded online form — both managed through the same lifecycle of states and the same deadline and late-submission controls.
 
 ## Activity Types
 
@@ -58,7 +58,7 @@ POST /api/aula/:materiaId/actividades
 </ParamField>
 
 <ParamField body="tipo" type="string" default="entregable_simple">
-  Activity type. Either `entregable_simple` or `formulario`.
+  Activity type. One of `entregable_simple`, `formulario`, `trabajo_practico`, or `examen`. Only `entregable_simple` and `formulario` are currently enabled in the UI.
 </ParamField>
 
 <ParamField body="fecha_entrega" type="string">
@@ -79,7 +79,7 @@ Students submit work via `POST /api/aula/:materiaId/actividades/:actividadId/ent
 
 <CardGroup cols={2}>
   <Card title="File limits" icon="paperclip">
-    Up to **10 files** per submission, **20 MB** each. Files are stored in Supabase Storage at `entregas/:actividadId/:userId/:timestamp_filename`.
+    Up to **10 files** per submission, **20 MB** each. Files are stored in Supabase Storage (bucket `recursos`) at `entregas/:actividadId/:userId/:timestamp_filename`.
   </Card>
   <Card title="Re-submission" icon="rotate">
     If a submission already exists the endpoint updates it (HTTP 200) rather than creating a duplicate. Students can add more files or update their comment until the activity is graded or closed.
@@ -167,7 +167,7 @@ When a student submits their answers via `POST /api/aula/:materiaId/actividades/
 
 <Steps>
   <Step title="Per-question scoring">
-    For each question, the number of correct options selected is divided by the total correct options, then multiplied by the question's `puntos`. Incorrectly selected options reduce the score proportionally. The result is clamped to `[0, pregunta.puntos]`.
+    For each question, the score ratio is computed as `(correctasMarcadas − incorrectasMarcadas) / totalCorrectas`, clamped to `[0, 1]`. That ratio is multiplied by the question's `puntos` and rounded to two decimal places. Selecting incorrect options therefore reduces the score proportionally, and selecting zero correct options yields 0 points for that question.
   </Step>
   <Step title="Total score">
     All per-question scores are summed and rounded to two decimal places. The final `nota` is clamped to `[0, 10]`.

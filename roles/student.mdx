@@ -1,7 +1,7 @@
 ---
 title: "Student Role: Enrollments, Submissions, and Grades"
 sidebarTitle: "Student"
-description: "Students in NuestraVoz access only their enrolled subjects. They submit activities, participate in forums, and view their grade history and bulletin from the dashboard."
+description: "Students in NuestraVoz access only enrolled subjects, submit activities, join forums, and view their grade history and bulletin from their dashboard."
 ---
 
 Students — **estudiantes** — are the primary end-users of the NuestraVoz virtual campus. Their account is immediately active after self-registration, and access to content is strictly scoped to the subjects they are enrolled in. From their dashboard, students can track pending assignments, monitor their overall average, and follow active forum discussions across all their subjects. This page covers the full student lifecycle: registration, the enrolment model, activity submission, grade visibility, forum participation, and profile management.
@@ -64,9 +64,9 @@ The response is typed as `AlumnoDashboard`:
 ```typescript
 // packages/shared/src/types.ts
 export interface AlumnoDashboard {
-  tareasPendientes:  number;                  // open activities not yet submitted
-  promedioGeneral:   number | null;           // average of all graded submissions (1–10)
-  atrasadas:         number;                  // late or overdue submissions
+  tareasPendientes:  number;                  // active activities with no submission yet
+  promedioGeneral:   number | null;           // average of all non-null submission grades (1–10)
+  atrasadas:         number;                  // active activities past their deadline with no submission
   forosPopulares:    ForoPopular[];           // top threads across enrolled subjects
   proximasEntregas:  ProximaEntregaResumen[]; // upcoming deadlines, sorted ascending
 }
@@ -77,8 +77,8 @@ The three headline stats are displayed as cards:
 | Stat | Description |
 |---|---|
 | `tareasPendientes` | Count of active activities with no submission from this student |
-| `promedioGeneral` | Weighted average across all `calificada` submissions; displays `—` if no grades yet |
-| `atrasadas` | Submissions flagged `tardia: true` or activities past deadline with no submission |
+| `promedioGeneral` | Average of all submission `nota` values that are not null; displays `—` if no grades yet |
+| `atrasadas` | Count of active activities whose `fecha_entrega` has passed and the student has not yet submitted |
 
 When `atrasadas > 0` the card renders in red to prompt immediate action.
 

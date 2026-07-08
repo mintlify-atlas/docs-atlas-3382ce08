@@ -1,7 +1,7 @@
 ---
-title: "Discussion Forums: Threaded Debates per Subject"
+title: "Discussion Forums: Threaded Debates and Trending Tags"
 sidebarTitle: "Forums"
-description: "NuestraVoz discussion forums are scoped per subject. Students and teachers post threads with tags, reply in threads, and react with likes. Top tags surface as trending topics."
+description: "NuestraVoz forums are per-subject. Users post threads with tags, reply in threads, and like posts. The five most-used tags surface as trending topics."
 ---
 
 Every subject (materia) in NuestraVoz includes a built-in discussion forum. Forums encourage async communication between students and teachers around specific course content. Threads can be tagged to organise topics, replies can be nested, and any user can like a thread with a single tap. The five most-used tags per subject are automatically surfaced as **trending topics** in the sidebar.
@@ -83,7 +83,7 @@ POST /api/foro/:materiaId/hilos
 
 ### Editing and Deleting Threads
 
-Only the **original author** can edit or delete their own thread. The server verifies `autor_id === req.user.id` before allowing the operation.
+Only the **original author** can edit or delete their own thread. The server verifies `autor_id === req.user.id` before allowing the operation. No role override exists — admins and teachers cannot edit or delete another user's thread.
 
 ```json
 PATCH /api/foro/hilos/:hiloId
@@ -147,7 +147,7 @@ POST /api/foro/hilos/:hiloId/respuestas
 
 ### Editing and Deleting Replies
 
-Like threads, only the **original author** can edit or delete their own replies.
+Like threads, only the **original author** can edit or delete their own replies. The server checks `autor_id === req.user.id` and returns `403 Sin permisos` for any other user.
 
 ```json
 PATCH /api/foro/respuestas/:respuestaId
@@ -206,6 +206,7 @@ The endpoint scans all thread `tags` arrays for the given materia, counts each t
   | Edit / delete others' threads | ❌         | ❌      | ❌    | ❌        |
   | Post a reply                  | ✅         | ✅      | ✅    | ✅        |
   | Edit / delete own reply       | ✅         | ✅      | ✅    | ✅        |
+  | Edit / delete others' replies | ❌         | ❌      | ❌    | ❌        |
   | Like a thread                 | ✅         | ✅      | ✅    | ✅        |
   | View trending topics          | ✅         | ✅      | ✅    | ✅        |
 </Accordion>

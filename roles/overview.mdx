@@ -1,7 +1,7 @@
 ---
-title: "User Roles and Permissions in NuestraVoz"
+title: "NuestraVoz Role System: Permissions and Access Control"
 sidebarTitle: "Overview"
-description: "NuestraVoz uses four roles — admin, docente, estudiante, and preceptor — each with distinct access levels enforced by the Express requireRole middleware."
+description: "NuestraVoz defines four roles — admin, docente, estudiante, preceptor — each with distinct access levels enforced by requireRole middleware."
 ---
 
 NuestraVoz — Campus Virtual enforces a role-based access control (RBAC) model across every API route and dashboard view. When a user registers or is created by an administrator, a `UserRole` is stored in the `profiles` table. Every subsequent request carries a signed JWT cookie that the server verifies before checking whether the caller's role is authorised to proceed. Understanding what each role can and cannot do is essential for both platform operators and integrators building on top of the API.
@@ -117,7 +117,7 @@ router.post('/carreras', requireRole('admin'), handler);
 // Example: admin and preceptor can update a subject
 router.patch('/carreras/materias/:id', requireRole('admin', 'preceptor'), handler);
 
-// Example: all four roles share finals access
+// Example: admin, docente, and preceptor can access finals
 router.use(requireAuth, requireRole('admin', 'docente', 'preceptor'));
 ```
 
@@ -135,7 +135,6 @@ router.use(requireAuth, requireRole('admin', 'docente', 'preceptor'));
 | Create subjects | ✅ | ❌ | ❌ | ❌ |
 | Edit subject metadata (name, teacher, schedule) | ✅ | ❌ | ❌ | ✅ |
 | Manage enrolments (inscripciones) | ✅ | ❌ | ❌ | ✅ |
-| Access all virtual classrooms | ✅ | ❌ | ❌ | ❌ |
 | Access assigned subjects only | — | ✅ | ❌ | — |
 | Access enrolled subjects | — | — | ✅ | — |
 | Create activities & grade submissions | ✅ | ✅ | ❌ | ❌ |

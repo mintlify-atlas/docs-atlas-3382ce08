@@ -1,7 +1,7 @@
 ---
-title: "User Management Endpoints: CRUD for Platform Users"
+title: "User Management Endpoints: Platform User Lifecycle"
 sidebarTitle: "Users"
-description: "Admin-only REST endpoints under /api/users for listing, creating, updating, and deleting platform users. Supports filtering by role and status."
+description: "Admin-only REST endpoints under /api/users for listing, creating, updating, and deactivating platform users. Includes search and aggregate stats."
 ---
 
 The `/api/users` router provides full lifecycle management for platform user accounts. All routes (except the preceptor-accessible `/search` endpoint) require the authenticated user to hold the `admin` role — requests from any other role are rejected with `403 Forbidden`. Deleting a user is a soft-delete that sets `status: inactivo` on the `profiles` table rather than destroying the underlying Supabase Auth record.
@@ -172,40 +172,6 @@ curl https://api.nuestravoz.edu.ar/api/users/stats \
     "totalEstudiantes": 280
   }
 }
-```
-
----
-
-## GET /api/users/:id
-
-Returns the full profile record for a single user.
-
-**Auth:** `requireAuth` + `requireRole('admin')`.
-
-### Path parameters
-
-<ParamField path="id" type="string" required>
-  UUID of the user profile to retrieve.
-</ParamField>
-
-### Response — `200 OK`
-
-<ResponseField name="data" type="object">
-  Full `Profile` record. See [GET /api/users](#get-apiusers) for field descriptions.
-</ResponseField>
-
-### Error responses
-
-| Status | Meaning |
-|--------|---------|
-| `403`  | Caller is not an admin. |
-| `500`  | Database query error. |
-
-### Example
-
-```bash
-curl https://api.nuestravoz.edu.ar/api/users/e3c1a4f0-1234-5678-abcd-ef0123456789 \
-  --cookie "nuestravoz_session=<admin-token>"
 ```
 
 ---

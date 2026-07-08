@@ -1,10 +1,10 @@
 ---
-title: "Careers and Subjects Endpoints: Academic Structure Management"
+title: "Carreras & Materias Endpoints: Academic Structure API"
 sidebarTitle: "Carreras"
-description: "REST endpoints under /api/carreras for managing academic careers (degree programs) and their subjects (materias), including schedule, instructor, and promotional flag."
+description: "REST endpoints under /api/carreras for degree programmes and their subjects, plus /api/inscripciones for enrolling students in careers or courses."
 ---
 
-The `/api/carreras` router models the two-level academic hierarchy of NuestraVoz — Campus Virtual: **carreras** (degree programmes) and their nested **materias** (subjects / courses). All routes require authentication; admin-only routes additionally enforce the `admin` role. Deleting either resource is a soft-delete that sets `activa: false` on the relevant row. Schedule data (`horarios`) is stored as a structured JSON array and also denormalised into a human-readable `horario` string via the shared `formatHorarios` helper. The `/api/inscripciones` router handles enrollment records for both career and stand-alone subject enrolments.
+The `/api/carreras` router models the two-level academic hierarchy of NuestraVoz — Campus Virtual: **carreras** (degree programmes) and their nested **materias** (subjects). All routes require authentication; admin-only routes additionally enforce the `admin` role. Deleting either resource is a soft-delete that sets `activa: false` on the relevant row. Schedule data (`horarios`) is stored as a structured JSON array and also denormalised into a human-readable `horario` string via the shared `formatHorarios` helper. The `/api/inscripciones` router handles enrollment records for both career and stand-alone subject enrolments.
 
 ---
 
@@ -321,8 +321,16 @@ Creates a new subject (materia) inside an existing career. Schedule data can be 
   - `fin` — end time string in `HH:mm` format, must be after `inicio`
 </ParamField>
 
+<ParamField body="horario" type="string">
+  Legacy schedule display string in `HH:mm - HH:mm` format (e.g., `"14:00 - 16:00"`). Used only when `horarios` is not provided.
+</ParamField>
+
 <ParamField body="zoom_url" type="string">
   Zoom meeting URL for the subject's virtual classroom. Must be a valid URL or an empty string to clear.
+</ParamField>
+
+<ParamField body="programa_url" type="string">
+  URL linking to the subject's programme document (syllabus).
 </ParamField>
 
 ### Response — `201 Created`
@@ -393,7 +401,7 @@ Partially updates an existing subject. All fields are optional. Updating `horari
 </ParamField>
 
 <ParamField body="horario" type="string">
-  Legacy display string (e.g., `"08:00 - 10:00"`). Accepted only when `horarios` is not provided.
+  Legacy display string in `HH:mm - HH:mm` format. Accepted only when `horarios` is not provided.
 </ParamField>
 
 ### Response — `200 OK`

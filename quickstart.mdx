@@ -1,7 +1,7 @@
 ---
-title: "Get Started with NuestraVoz Campus Virtual"
+title: "Set Up NuestraVoz Campus Virtual in Under 10 Minutes"
 sidebarTitle: "Quickstart"
-description: "Run NuestraVoz locally in under 10 minutes. Install dependencies, configure Supabase environment variables, seed demo data, and start both servers."
+description: "Run NuestraVoz locally in minutes: install dependencies, configure Supabase credentials, seed demo data, and boot both dev servers."
 ---
 
 This guide walks you through cloning the NuestraVoz monorepo, wiring up your Supabase project credentials, seeding the database with demo data, and booting the full-stack development environment. By the end you will have the Astro frontend running at `http://localhost:4321` and the Express API running at `http://localhost:3001`.
@@ -86,7 +86,7 @@ Before you begin, make sure the following are available on your machine:
     npx supabase db push
     ```
 
-    If you prefer to apply migrations manually, the files are numbered sequentially (`001_initial_schema.sql` → `018_cursos_en_materias.sql`) and can be executed in order through the Supabase SQL editor.
+    If you prefer to apply migrations manually, the files are numbered sequentially (`001_initial_schema.sql` → `019_preceptor_notas_finales_write.sql`) and can be executed in order through the Supabase SQL editor.
   </Step>
 
   <Step title="Seed demo data">

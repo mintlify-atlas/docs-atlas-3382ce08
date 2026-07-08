@@ -1,7 +1,7 @@
 ---
-title: "Supabase Database Setup and Migrations"
+title: "NuestraVoz Campus Supabase Database Setup and Migrations"
 sidebarTitle: "Database"
-description: "NuestraVoz uses Supabase (PostgreSQL) for data, auth, and file storage. This guide covers project setup, running migrations, Row Level Security, and seeding demo data."
+description: "Set up the NuestraVoz Supabase project, apply all 19 schema migrations in order, review Row Level Security roles, and seed demo admin data."
 ---
 
 NuestraVoz delegates its entire persistence layer to Supabase: a managed PostgreSQL database for relational data, the built-in Auth service for identity management, and Storage buckets for binary assets such as activity materials and student submissions. The schema is maintained through a sequential set of SQL migration files in `supabase/migrations/`, and Row Level Security (RLS) policies control per-role data visibility. The Express API always uses the `service_role` key which bypasses RLS, but the policies remain correct for any code that runs with a user-scoped JWT.

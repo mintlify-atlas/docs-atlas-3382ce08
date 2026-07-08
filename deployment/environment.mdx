@@ -1,7 +1,7 @@
 ---
-title: "Environment Variables and Configuration Reference"
+title: "NuestraVoz Campus: Environment Variables Reference"
 sidebarTitle: "Environment"
-description: "NuestraVoz API is configured via environment variables in apps/api/.env. This reference covers every variable, its purpose, and required values for local and production setups."
+description: "Configure the NuestraVoz API with six environment variables. Covers Supabase credentials, port, CORS origin, and the session cookie name."
 ---
 
 The NuestraVoz API reads all runtime configuration from environment variables stored in `apps/api/.env`. There is no separate frontend `.env` file — the Astro frontend proxies all `/api` requests to the Express backend, so only the API needs environment configuration. This page documents every variable, its default value, and what breaks if it is missing or wrong.

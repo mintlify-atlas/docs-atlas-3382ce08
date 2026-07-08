@@ -1,7 +1,7 @@
 ---
-title: "NuestraVoz Monorepo Architecture and Tech Stack"
+title: "NuestraVoz Monorepo: Architecture, Packages, and Data Flow"
 sidebarTitle: "Architecture"
-description: "NuestraVoz uses a pnpm monorepo with three packages: the Astro+React web app, the Express.js API, and a shared TypeScript library for types and Zod schemas."
+description: "How NuestraVoz structures its pnpm monorepo: the Astro+React frontend, Express.js API, shared TypeScript package, and Supabase migrations."
 ---
 
 NuestraVoz is organized as a **pnpm monorepo** with two applications and one shared library, all managed from a single repository. The workspace topology — declared in `pnpm-workspace.yaml` — ensures that internal packages resolve through pnpm's workspace protocol rather than being published to a registry. This keeps types, validation schemas, and utility helpers in sync across the frontend and backend without any duplication.
@@ -36,11 +36,11 @@ Aula-Virtual-Universidad-Radiolocucion/
 │
 ├── supabase/
 │   ├── config.toml            # Supabase CLI project config
-│   └── migrations/            # Versioned SQL (001 → 018)
+│   └── migrations/            # Versioned SQL (001 → 019)
 │       ├── 001_initial_schema.sql
 │       ├── 002_fix_rls_policies.sql
 │       ├── ...
-│       └── 018_cursos_en_materias.sql
+│       └── 019_preceptor_notas_finales_write.sql
 │
 ├── package.json               # Root scripts: dev, build, typecheck
 └── pnpm-workspace.yaml        # Declares apps/* and packages/*
@@ -133,7 +133,7 @@ Express API  (apps/api — port 3001)
 Supabase / PostgreSQL
   │  Row Level Security enforced at DB layer
   │  Storage buckets for file uploads (resources, activity submissions)
-  │  18 versioned migrations track schema evolution
+  │  19 versioned migrations track schema evolution
 ```
 
 The browser communicates exclusively with the Astro server. In SSR pages, the Astro server calls the Express API directly (server-to-server). In React islands, the browser calls `/api/*` which is proxied to Express. **The Supabase service-role key never reaches the browser.**
@@ -148,7 +148,7 @@ Supabase serves three roles in the platform:
 
 **Supabase Storage** — Activity material attachments, student submission files, and resource documents are stored in Supabase Storage buckets. The API uploads files server-side using the service-role key and returns signed or public URLs to the frontend.
 
-**Versioned Migrations** — The `supabase/migrations/` directory contains 18 sequential SQL files. Notable milestones include the initial schema (`001`), preceptor role addition (`010`), final grades (`011`, `016`, `017`), and the most recent subject-in-courses relationship (`018_cursos_en_materias.sql`).
+**Versioned Migrations** — The `supabase/migrations/` directory contains 19 sequential SQL files. Notable milestones include the initial schema (`001`), preceptor role addition (`010`), final grades (`011`, `016`, `017`), subject-in-courses relationship (`018`), and the most recent preceptor write-access grant (`019_preceptor_notas_finales_write.sql`).
 
 ## pnpm Workspace Configuration
 

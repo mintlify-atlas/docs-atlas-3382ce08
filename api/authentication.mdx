@@ -1,7 +1,7 @@
 ---
-title: "Authenticating Requests to the NuestraVoz API"
+title: "NuestraVoz API Authentication: Login, Cookies & Middleware"
 sidebarTitle: "Authentication"
-description: "NuestraVoz uses session cookies for API authentication. POST /api/auth/login sets an httpOnly cookie that must be sent with every subsequent request via credentials: include."
+description: "Learn how NuestraVoz authenticates requests: httpOnly session cookies, login and register endpoints, and the requireAuth middleware chain."
 ---
 
 The NuestraVoz API authenticates requests using an **httpOnly session cookie** (`nv_session`) that holds a Supabase JWT access token. When a user logs in successfully the server issues this cookie; the browser then attaches it automatically to every subsequent same-origin request. For cross-origin clients (such as a front-end running on a different port) you must explicitly opt in to sending credentials with each request.

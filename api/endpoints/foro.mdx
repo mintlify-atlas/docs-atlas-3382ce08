@@ -1,7 +1,7 @@
 ---
 title: "Forum Endpoints: Discussion Threads, Replies, and Reactions"
 sidebarTitle: "Foro"
-description: "REST endpoints under /api/foro for managing per-subject discussion forums — creating threads, posting replies, editing content, and recording reactions."
+description: "API endpoints under /api/foro for per-subject discussion boards: open threads, post replies, edit content, delete posts, and record reactions."
 ---
 
 The forum module (`/api/foro`) provides per-subject discussion boards. Students, teachers, and admins can open threads, post replies, and react to discussions. All write operations (editing and deleting) are restricted to the original author. Reactions use a toggle/upsert pattern — calling the endpoint again simply records the like. All routes require an authenticated session.

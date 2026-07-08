@@ -1,7 +1,7 @@
 ---
-title: "Virtual Classroom Endpoints: Subjects, Activities, and Submissions"
+title: "Aula Virtual API: Subjects, Activities, and Submissions"
 sidebarTitle: "Aula"
-description: "REST endpoints under /api/aula for managing virtual classrooms — including announcements, resources, activities, file submissions, form-based quizzes, and quick-access links."
+description: "API endpoints under /api/aula — manage enrolled subjects, announcements, activities, file submissions, form quizzes, resources, and quick-access links."
 ---
 
 The virtual classroom (`/api/aula`) is the core module of NuestraVoz — Campus Virtual. It exposes endpoints for every major classroom feature: browsing enrolled subjects, posting announcements, creating and submitting activities (both file-based and form/quiz-based), managing downloadable resources, and configuring quick-access links. All endpoints require a valid session token; role-specific restrictions are noted per endpoint.
@@ -288,6 +288,56 @@ curl -X PATCH https://api.nuestravoz.edu.ar/api/aula/<materiaId>/actividades/<ac
 ```
 
 Returns the updated `Actividad`.
+
+---
+
+### Upload activity materials
+
+<ParamField path="POST /api/aula/:materiaId/actividades/:actividadId/material" />
+
+Attaches one or more files to an existing activity as supplementary materials. Accepts `multipart/form-data` with up to 10 files (20 MB per file). Each uploaded file is stored in Supabase Storage and a corresponding `actividad_materiales` record is created. Returns all newly inserted material records.
+
+**Auth:** admin, docente
+
+**Form fields:**
+
+<ParamField body="archivos" type="file[]" required>
+  One or more files to attach (field name `archivos`). At least one file is required.
+</ParamField>
+
+```bash
+curl -X POST https://api.nuestravoz.edu.ar/api/aula/<materiaId>/actividades/<actividadId>/material \
+  -H "Authorization: Bearer <token>" \
+  -F "archivos=@guia_practica.pdf" \
+  -F "archivos=@ejemplo.mp3"
+```
+
+Returns **201** with an array of the created `ActividadMaterial` records.
+
+<ResponseField name="data" type="ActividadMaterial[]">
+  <ResponseField name="id" type="string">Material record UUID.</ResponseField>
+  <ResponseField name="actividad_id" type="string">Parent activity UUID.</ResponseField>
+  <ResponseField name="nombre" type="string">Original filename.</ResponseField>
+  <ResponseField name="storage_path" type="string">Public URL of the stored file.</ResponseField>
+  <ResponseField name="created_at" type="string">ISO 8601 creation timestamp.</ResponseField>
+</ResponseField>
+
+---
+
+### Delete activity material
+
+<ParamField path="DELETE /api/aula/:materiaId/actividades/:actividadId/material/:materialId" />
+
+Removes a specific material file attachment from an activity. The `materialId` must belong to the given `actividadId`, which must itself belong to `materiaId`.
+
+**Auth:** admin, docente
+
+```bash
+curl -X DELETE https://api.nuestravoz.edu.ar/api/aula/<materiaId>/actividades/<actividadId>/material/<materialId> \
+  -H "Authorization: Bearer <token>"
+```
+
+Returns `{ data: { ok: true } }`.
 
 ---
 
@@ -672,6 +722,39 @@ Permanently deletes a quick-access link.
 **Auth:** admin, docente
 
 Returns `{ data: { ok: true } }`.
+
+---
+
+### Clear legacy access fields
+
+<ParamField path="PATCH /api/aula/:materiaId/accesos-legacy" />
+
+Nullifies the legacy `zoom_url` and/or `programa_url` fields stored directly on the `materias` record. These fields pre-date the structured `accesos_rapidos` table. Supply the field(s) you want to clear by setting their value to `null`; omitting a field leaves it unchanged. At least one field must be provided.
+
+**Auth:** admin, docente
+
+**Request body (`application/json`):**
+
+<ParamField body="zoom_url" type="null">
+  Pass `null` to clear the legacy Zoom URL on the subject record.
+</ParamField>
+
+<ParamField body="programa_url" type="null">
+  Pass `null` to clear the legacy syllabus URL on the subject record.
+</ParamField>
+
+```bash
+curl -X PATCH https://api.nuestravoz.edu.ar/api/aula/<materiaId>/accesos-legacy \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{"zoom_url": null}'
+```
+
+<ResponseField name="data" type="object">
+  <ResponseField name="id" type="string">Subject UUID.</ResponseField>
+  <ResponseField name="zoom_url" type="string | null">Updated Zoom URL (will be `null` if cleared).</ResponseField>
+  <ResponseField name="programa_url" type="string | null">Updated syllabus URL (will be `null` if cleared).</ResponseField>
+</ResponseField>
 
 ---
 

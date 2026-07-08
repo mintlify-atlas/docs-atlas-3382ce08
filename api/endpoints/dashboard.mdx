@@ -1,7 +1,7 @@
 ---
-title: "Dashboard Endpoints: Stats per Role"
+title: "Dashboard API: Role-Based Stats, Queues, and Summaries"
 sidebarTitle: "Dashboard"
-description: "REST endpoints under /api/dashboard for role-specific statistics. Admin sees platform-wide stats, students see pending tasks and upcoming deadlines, teachers see grading queues."
+description: "API endpoints under /api/dashboard for role-based summaries: platform-wide stats for admins, task overviews for students, and grading queues for teachers."
 ---
 
 The dashboard module (`/api/dashboard`) serves role-specific summary data. Because the information differs significantly per user type, each role has its own dedicated endpoint rather than a single multipurpose response. All routes require authentication; attempting to call an endpoint intended for a different role returns **403**.

@@ -1,7 +1,7 @@
 ---
-title: "NuestraVoz REST API Reference Overview"
+title: "NuestraVoz Campus Virtual REST API — Full Reference"
 sidebarTitle: "Overview"
-description: "The NuestraVoz API is an Express.js REST service running on port 3001. All routes are prefixed with /api and return JSON with a data or error key."
+description: "Explore the NuestraVoz REST API: Express.js on port 3001, cookie-based auth, JSON envelopes, and route groups for every platform feature."
 ---
 
 The NuestraVoz — Campus Virtual REST API is an Express.js service written in TypeScript, backed by Supabase for both authentication and data persistence. Every route lives under the `/api` prefix and always responds with JSON. A successful response wraps its payload in a `data` key; any error is surfaced through an `error` key with an optional `details` field containing structured validation information.
@@ -112,6 +112,9 @@ The API is configured with `cors` and only accepts requests from the origin defi
   </Card>
   <Card title="Finales" icon="file-alt" href="/api/endpoints/finales">
     Final grade management per subject and academic year. Bulk upsert of grades, recovery exam scores, and free/regular attendance flags.
+  </Card>
+  <Card title="Cursos" icon="book-open" href="/api/endpoints/carreras">
+    Standalone course management independent of academic careers. Create, update, assign teachers, and manage enrollment in open-format courses.
   </Card>
   <Card title="Inscripciones" icon="clipboard-list" href="/api/endpoints/carreras">
     Enrollment management. Enroll students in careers or individual subjects, change enrollment status, and query enrolled students per subject.

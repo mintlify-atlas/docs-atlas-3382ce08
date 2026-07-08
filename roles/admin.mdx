@@ -1,7 +1,7 @@
 ---
-title: "Admin Role: Full Platform Management Access"
+title: "Admin Role: Complete Platform Management in NuestraVoz"
 sidebarTitle: "Admin"
-description: "The admin role has unrestricted access to all NuestraVoz features: user management, career and subject CRUD, enrollments, grade book, audit logs, and dashboard stats."
+description: "Admins in NuestraVoz manage users, careers, subjects, enrolments, and the grade book. Only admins access dashboard stats, audit logs, and approve docentes."
 ---
 
 The `admin` role is the highest-privilege account in NuestraVoz. Administrators are responsible for the full operational lifecycle of the platform: creating and managing user accounts across all four roles, building the academic catalogue of careers and subjects, assigning students to programmes, approving incoming teacher registrations, and monitoring platform health through the dashboard and audit log. Admin accounts can only be created by another admin — they are never self-registered.
@@ -152,9 +152,9 @@ Returns a `DashboardStats` object:
 ```typescript
 // packages/shared/src/types.ts
 export interface DashboardStats {
-  cursosActivos: number;      // active standalone courses (materias without carrera_id)
+  cursosActivos: number;      // total active materias (activa = true)
   carrerasActivas: number;    // active careers
-  tareasPendientes: number;   // open activities with at least one ungraded submission
+  tareasPendientes: number;   // activities with estado = 'pendiente'
   totalUsuarios: number;
   usuariosActivos: number;
   totalEstudiantes: number;

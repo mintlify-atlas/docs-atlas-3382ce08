@@ -1,7 +1,7 @@
 ---
-title: "Self-Hosting NuestraVoz in Production"
+title: "Self-Hosting NuestraVoz Campus on a Production Server"
 sidebarTitle: "Self-Hosting"
-description: "Deploy NuestraVoz to production by building the Astro frontend and Express API, configuring a reverse proxy, and pointing to your Supabase cloud project."
+description: "Deploy NuestraVoz to a production server: build both Node.js processes, configure Nginx as a reverse proxy, and manage them with PM2."
 ---
 
 NuestraVoz consists of two Node.js processes — the Astro SSR frontend and the Express API — backed by a Supabase cloud project. Both processes are built from the monorepo's `pnpm build` command and can be deployed on any server or managed Node.js platform that supports long-running processes. This guide covers the complete production deployment workflow.
