@@ -1,0 +1,608 @@
+---
+title: "Careers and Subjects Endpoints: Academic Structure Management"
+sidebarTitle: "Carreras"
+description: "REST endpoints under /api/carreras for managing academic careers (degree programs) and their subjects (materias), including schedule, instructor, and promotional flag."
+---
+
+The `/api/carreras` router models the two-level academic hierarchy of NuestraVoz — Campus Virtual: **carreras** (degree programmes) and their nested **materias** (subjects / courses). All routes require authentication; admin-only routes additionally enforce the `admin` role. Deleting either resource is a soft-delete that sets `activa: false` on the relevant row. Schedule data (`horarios`) is stored as a structured JSON array and also denormalised into a human-readable `horario` string via the shared `formatHorarios` helper. The `/api/inscripciones` router handles enrollment records for both career and stand-alone subject enrolments.
+
+---
+
+## GET /api/carreras
+
+Returns all active careers, each including their active subjects. Subjects are returned with a nested `docente` object containing the instructor's `id`, `nombre`, and `apellido`.
+
+**Auth:** `requireAuth` — any authenticated role.
+
+### Response — `200 OK`
+
+<ResponseField name="data" type="array">
+  Array of active `Carrera` objects, ordered alphabetically by `nombre`.
+  <Expandable title="Carrera fields">
+    <ResponseField name="id" type="string">UUID of the career.</ResponseField>
+    <ResponseField name="nombre" type="string">Full career name.</ResponseField>
+    <ResponseField name="codigo" type="string">Short code identifier (e.g., `LOC-G1`).</ResponseField>
+    <ResponseField name="tipo" type="string">Degree level: `grado` or `posgrado`.</ResponseField>
+    <ResponseField name="anio" type="number">Academic year (1, 2, or 3).</ResponseField>
+    <ResponseField name="descripcion" type="string | null">Optional description.</ResponseField>
+    <ResponseField name="activa" type="boolean">Always `true` in this response (inactive ones are filtered).</ResponseField>
+    <ResponseField name="created_at" type="string">ISO 8601 creation timestamp.</ResponseField>
+    <ResponseField name="materias" type="array">
+      Active subjects belonging to this career.
+      <Expandable title="Materia fields">
+        <ResponseField name="id" type="string">UUID of the subject.</ResponseField>
+        <ResponseField name="carrera_id" type="string | null">Parent career UUID.</ResponseField>
+        <ResponseField name="nombre" type="string">Subject name.</ResponseField>
+        <ResponseField name="promocional" type="boolean">Whether the subject can be passed without a final exam.</ResponseField>
+        <ResponseField name="docente_id" type="string | null">UUID of the assigned instructor.</ResponseField>
+        <ResponseField name="horario" type="string | null">Human-readable schedule string (e.g., `"lunes 08:00 - 10:00"`).</ResponseField>
+        <ResponseField name="horarios" type="array">
+          Structured schedule entries.
+          <Expandable title="HorarioCursado fields">
+            <ResponseField name="dia" type="string">Day of the week: `lunes`, `martes`, `miercoles`, `jueves`, `viernes`, `sabado`, or `domingo`.</ResponseField>
+            <ResponseField name="inicio" type="string">Start time in `HH:mm` format.</ResponseField>
+            <ResponseField name="fin" type="string">End time in `HH:mm` format.</ResponseField>
+          </Expandable>
+        </ResponseField>
+        <ResponseField name="zoom_url" type="string | null">Zoom meeting URL.</ResponseField>
+        <ResponseField name="activa" type="boolean">Always `true` in this response.</ResponseField>
+        <ResponseField name="created_at" type="string">ISO 8601 creation timestamp.</ResponseField>
+        <ResponseField name="docente" type="object | null">
+          <Expandable title="fields">
+            <ResponseField name="id" type="string">Instructor UUID.</ResponseField>
+            <ResponseField name="nombre" type="string">Instructor first name.</ResponseField>
+            <ResponseField name="apellido" type="string">Instructor last name.</ResponseField>
+          </Expandable>
+        </ResponseField>
+      </Expandable>
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+### Example
+
+```bash
+curl https://api.nuestravoz.edu.ar/api/carreras \
+  --cookie "nuestravoz_session=<token>"
+```
+
+```json
+{
+  "data": [
+    {
+      "id": "a1b2c3d4-...",
+      "nombre": "Locución",
+      "codigo": "LOC-G1",
+      "tipo": "grado",
+      "anio": 1,
+      "descripcion": "Primer año de la carrera de Locución.",
+      "activa": true,
+      "created_at": "2024-02-01T00:00:00.000Z",
+      "materias": [
+        {
+          "id": "f5e6d7c8-...",
+          "nombre": "Fonética y Dicción",
+          "promocional": true,
+          "horario": "lunes 08:00 - 10:00",
+          "horarios": [{ "dia": "lunes", "inicio": "08:00", "fin": "10:00" }],
+          "zoom_url": "https://zoom.us/j/123456789",
+          "activa": true,
+          "docente": { "id": "d1d2d3d4-...", "nombre": "Laura", "apellido": "Méndez" }
+        }
+      ]
+    }
+  ]
+}
+```
+
+---
+
+## GET /api/carreras/:id
+
+Returns a single career record identified by UUID, including all of its active subjects with nested instructor data.
+
+**Auth:** `requireAuth` — any authenticated role.
+
+### Path parameters
+
+<ParamField path="id" type="string" required>
+  UUID of the career to retrieve.
+</ParamField>
+
+### Response — `200 OK`
+
+<ResponseField name="data" type="object">
+  Full `Carrera` object. See [GET /api/carreras](#get-apicarreras) for field descriptions.
+</ResponseField>
+
+### Error responses
+
+| Status | Meaning |
+|--------|---------|
+| `401`  | No valid session cookie. |
+| `404`  | Career not found or Supabase query error. |
+
+### Example
+
+```typescript
+const res = await fetch(
+  "https://api.nuestravoz.edu.ar/api/carreras/a1b2c3d4-1234-5678-abcd-ef0123456789",
+  { credentials: "include" }
+);
+const { data } = await res.json();
+console.log(data.nombre); // "Locución"
+```
+
+---
+
+## POST /api/carreras
+
+Creates a new career. The `codigo` and `nombre` fields are free-form strings; uniqueness is not enforced at the API layer but may be constrained at the database level.
+
+**Auth:** `requireAuth` + `requireRole('admin')`.
+
+### Request body
+
+<ParamField body="nombre" type="string" required>
+  Full career name. Minimum 2 characters.
+</ParamField>
+
+<ParamField body="codigo" type="string" required>
+  Short code or abbreviation for the career (e.g., `LOC-G2`). Minimum 2 characters.
+</ParamField>
+
+<ParamField body="tipo" type="string" required>
+  Degree level. Must be `grado` or `posgrado`.
+</ParamField>
+
+<ParamField body="anio" type="number" required>
+  Academic year of this curriculum block. Integer between `1` and `3` inclusive.
+</ParamField>
+
+<ParamField body="descripcion" type="string">
+  Optional free-text description of the career.
+</ParamField>
+
+### Response — `201 Created`
+
+<ResponseField name="data" type="object">
+  The newly created `Carrera` record.
+</ResponseField>
+
+### Error responses
+
+| Status | Meaning |
+|--------|---------|
+| `400`  | Validation error — see `details` for Zod field errors. |
+| `403`  | Caller is not an admin. |
+
+### Example
+
+```bash
+curl -X POST https://api.nuestravoz.edu.ar/api/carreras \
+  -H "Content-Type: application/json" \
+  --cookie "nuestravoz_session=<admin-token>" \
+  -d '{
+    "nombre": "Periodismo",
+    "codigo": "PER-G1",
+    "tipo": "grado",
+    "anio": 1,
+    "descripcion": "Primer año de Periodismo."
+  }'
+```
+
+```json
+{
+  "data": {
+    "id": "b2c3d4e5-...",
+    "nombre": "Periodismo",
+    "codigo": "PER-G1",
+    "tipo": "grado",
+    "anio": 1,
+    "descripcion": "Primer año de Periodismo.",
+    "activa": true,
+    "created_at": "2025-03-15T10:00:00.000Z"
+  }
+}
+```
+
+---
+
+## PATCH /api/carreras/:id
+
+Partially updates an existing career. Send only the fields you wish to change; all `createCarreraSchema` fields are valid, and the `activa` flag may also be toggled directly.
+
+**Auth:** `requireAuth` + `requireRole('admin')`.
+
+### Path parameters
+
+<ParamField path="id" type="string" required>
+  UUID of the career to update.
+</ParamField>
+
+### Request body
+
+Any subset of the fields accepted by [POST /api/carreras](#post-apicarreras), plus:
+
+<ParamField body="activa" type="boolean">
+  Set to `false` to deactivate the career (without cascade). Use [DELETE /api/carreras/:id](#delete-apicarrerasid) to also deactivate all subjects.
+</ParamField>
+
+### Response — `200 OK`
+
+<ResponseField name="data" type="object">
+  The updated `Carrera` record.
+</ResponseField>
+
+### Example
+
+```typescript
+const res = await fetch(
+  "https://api.nuestravoz.edu.ar/api/carreras/b2c3d4e5-...",
+  {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+    body: JSON.stringify({ descripcion: "Descripción actualizada." }),
+  }
+);
+const { data } = await res.json();
+```
+
+---
+
+## DELETE /api/carreras/:id
+
+Deactivates a career and **all of its subjects** in a single operation by setting `activa: false` on every related `materias` row before deactivating the career itself.
+
+**Auth:** `requireAuth` + `requireRole('admin')`.
+
+### Path parameters
+
+<ParamField path="id" type="string" required>
+  UUID of the career to deactivate.
+</ParamField>
+
+### Response — `200 OK`
+
+<ResponseField name="data" type="object">
+  <Expandable title="fields">
+    <ResponseField name="message" type="string">
+      `"Carrera y sus materias desactivadas"`
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+### Example
+
+```bash
+curl -X DELETE https://api.nuestravoz.edu.ar/api/carreras/a1b2c3d4-... \
+  --cookie "nuestravoz_session=<admin-token>"
+```
+
+```json
+{
+  "data": {
+    "message": "Carrera y sus materias desactivadas"
+  }
+}
+```
+
+---
+
+## POST /api/carreras/materias
+
+Creates a new subject (materia) inside an existing career. Schedule data can be supplied as either a structured `horarios` array or a legacy `horario` string; if both are present, the structured array takes precedence and `horario` is regenerated via `formatHorarios`.
+
+**Auth:** `requireAuth` + `requireRole('admin')`.
+
+### Request body
+
+<ParamField body="carrera_id" type="string" required>
+  UUID of the parent career. Must be a valid UUID.
+</ParamField>
+
+<ParamField body="nombre" type="string" required>
+  Subject name. Minimum 2 characters.
+</ParamField>
+
+<ParamField body="promocional" type="boolean">
+  Whether the subject allows direct promotion (no final exam). Defaults to `false`.
+</ParamField>
+
+<ParamField body="docente_id" type="string">
+  UUID of the instructor to assign. Must be a valid UUID.
+</ParamField>
+
+<ParamField body="horarios" type="array">
+  Array of structured schedule blocks. Each entry must be an object with:
+  - `dia` — one of `lunes`, `martes`, `miercoles`, `jueves`, `viernes`, `sabado`, `domingo`
+  - `inicio` — start time string in `HH:mm` format
+  - `fin` — end time string in `HH:mm` format, must be after `inicio`
+</ParamField>
+
+<ParamField body="zoom_url" type="string">
+  Zoom meeting URL for the subject's virtual classroom. Must be a valid URL or an empty string to clear.
+</ParamField>
+
+### Response — `201 Created`
+
+<ResponseField name="data" type="object">
+  The newly created `Materia` record, including the generated `horario` string.
+</ResponseField>
+
+### Error responses
+
+| Status | Meaning |
+|--------|---------|
+| `400`  | Validation error (invalid UUID, bad time range, etc.). |
+| `403`  | Caller is not an admin. |
+
+### Example
+
+```typescript
+const res = await fetch("https://api.nuestravoz.edu.ar/api/carreras/materias", {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  credentials: "include",
+  body: JSON.stringify({
+    carrera_id: "a1b2c3d4-1234-5678-abcd-ef0123456789",
+    nombre: "Producción Radiofónica",
+    promocional: false,
+    docente_id: "d1d2d3d4-...",
+    horarios: [
+      { dia: "miercoles", inicio: "14:00", fin: "16:00" }
+    ],
+    zoom_url: "https://zoom.us/j/987654321",
+  }),
+});
+const { data } = await res.json();
+console.log(data.horario); // "miercoles 14:00 - 16:00"
+```
+
+---
+
+## PATCH /api/carreras/materias/:id
+
+Partially updates an existing subject. All fields are optional. Updating `horarios` automatically recalculates the `horario` display string. Passing `null` for `docente_id` unassigns the instructor.
+
+**Auth:** `requireAuth` + `requireRole('admin', 'preceptor')`.
+
+### Path parameters
+
+<ParamField path="id" type="string" required>
+  UUID of the subject to update.
+</ParamField>
+
+### Request body
+
+<ParamField body="nombre" type="string">
+  Updated subject name. Minimum 2 characters.
+</ParamField>
+
+<ParamField body="promocional" type="boolean">
+  Updated promotion flag.
+</ParamField>
+
+<ParamField body="docente_id" type="string | null">
+  Updated instructor UUID. Pass `null` to unassign.
+</ParamField>
+
+<ParamField body="horarios" type="array">
+  Updated schedule array. Same structure as in POST. Replaces the existing schedule entirely.
+</ParamField>
+
+<ParamField body="horario" type="string">
+  Legacy display string (e.g., `"08:00 - 10:00"`). Accepted only when `horarios` is not provided.
+</ParamField>
+
+### Response — `200 OK`
+
+<ResponseField name="data" type="object">
+  The updated `Materia` record.
+</ResponseField>
+
+### Example
+
+```bash
+curl -X PATCH https://api.nuestravoz.edu.ar/api/carreras/materias/f5e6d7c8-... \
+  -H "Content-Type: application/json" \
+  --cookie "nuestravoz_session=<token>" \
+  -d '{
+    "promocional": true,
+    "horarios": [{ "dia": "jueves", "inicio": "10:00", "fin": "12:00" }]
+  }'
+```
+
+---
+
+## DELETE /api/carreras/materias/:id
+
+Soft-deletes a single subject by setting `activa: false`. The parent career is unaffected.
+
+**Auth:** `requireAuth` + `requireRole('admin')`.
+
+### Path parameters
+
+<ParamField path="id" type="string" required>
+  UUID of the subject to deactivate.
+</ParamField>
+
+### Response — `200 OK`
+
+<ResponseField name="data" type="object">
+  <Expandable title="fields">
+    <ResponseField name="message" type="string">
+      `"Materia desactivada"`
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+### Example
+
+```bash
+curl -X DELETE https://api.nuestravoz.edu.ar/api/carreras/materias/f5e6d7c8-... \
+  --cookie "nuestravoz_session=<admin-token>"
+```
+
+---
+
+## GET /api/carreras/docentes/:docenteId/materias
+
+Returns all active subjects assigned to a specific instructor, with the parent career name and year included in each record.
+
+**Auth:** `requireAuth` + `requireRole('admin', 'preceptor')`.
+
+### Path parameters
+
+<ParamField path="docenteId" type="string" required>
+  UUID of the instructor whose subjects are being queried.
+</ParamField>
+
+### Response — `200 OK`
+
+<ResponseField name="data" type="array">
+  Array of active `Materia` objects for the given instructor.
+  <Expandable title="fields">
+    <ResponseField name="id" type="string">Subject UUID.</ResponseField>
+    <ResponseField name="nombre" type="string">Subject name.</ResponseField>
+    <ResponseField name="promocional" type="boolean">Promotion flag.</ResponseField>
+    <ResponseField name="horario" type="string | null">Display schedule string.</ResponseField>
+    <ResponseField name="horarios" type="array">Structured schedule blocks.</ResponseField>
+    <ResponseField name="zoom_url" type="string | null">Zoom URL.</ResponseField>
+    <ResponseField name="carrera" type="object">
+      <Expandable title="fields">
+        <ResponseField name="nombre" type="string">Career name.</ResponseField>
+        <ResponseField name="anio" type="number">Academic year.</ResponseField>
+      </Expandable>
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+### Example
+
+```typescript
+const res = await fetch(
+  "https://api.nuestravoz.edu.ar/api/carreras/docentes/d1d2d3d4-.../materias",
+  { credentials: "include" }
+);
+const { data } = await res.json();
+data.forEach((m) => console.log(m.nombre, "—", m.carrera.nombre));
+```
+
+---
+
+## GET /api/inscripciones/usuario/:userId
+
+Returns all enrollment records for a given user, with expanded career and subject information.
+
+**Auth:** `requireAuth` + `requireRole('admin', 'preceptor')`.
+
+### Path parameters
+
+<ParamField path="userId" type="string" required>
+  UUID of the user whose enrollments are being retrieved.
+</ParamField>
+
+### Response — `200 OK`
+
+<ResponseField name="data" type="array">
+  Array of `Inscripcion` records, ordered by `created_at` descending.
+  <Expandable title="Inscripcion fields">
+    <ResponseField name="id" type="string">Enrollment UUID.</ResponseField>
+    <ResponseField name="user_id" type="string">User UUID.</ResponseField>
+    <ResponseField name="carrera_id" type="string | null">Career UUID, or `null` for stand-alone course enrolments.</ResponseField>
+    <ResponseField name="materia_id" type="string | null">Subject UUID, or `null` for career-level enrolments.</ResponseField>
+    <ResponseField name="asignado_por" type="string | null">UUID of the admin or preceptor who created the enrolment.</ResponseField>
+    <ResponseField name="estado" type="string">Enrolment state: `activa`, `pendiente`, or `baja`.</ResponseField>
+    <ResponseField name="created_at" type="string">ISO 8601 creation timestamp.</ResponseField>
+    <ResponseField name="carrera" type="object | null">
+      <Expandable title="fields">
+        <ResponseField name="nombre" type="string">Career name.</ResponseField>
+        <ResponseField name="codigo" type="string">Career code.</ResponseField>
+        <ResponseField name="anio" type="number">Academic year.</ResponseField>
+      </Expandable>
+    </ResponseField>
+    <ResponseField name="materia" type="object | null">
+      <Expandable title="fields">
+        <ResponseField name="nombre" type="string">Subject name.</ResponseField>
+        <ResponseField name="fecha_inicio" type="string | null">Start date.</ResponseField>
+        <ResponseField name="fecha_fin" type="string | null">End date.</ResponseField>
+      </Expandable>
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+### Example
+
+```bash
+curl https://api.nuestravoz.edu.ar/api/inscripciones/usuario/e3c1a4f0-... \
+  --cookie "nuestravoz_session=<token>"
+```
+
+---
+
+## POST /api/inscripciones
+
+Enrolls a user in a career or a stand-alone subject. Either `carrera_id` or `materia_id` must be provided, but not necessarily both. The endpoint prevents duplicate active enrolments and validates that the target career or subject exists and is active.
+
+**Auth:** `requireAuth` + `requireRole('admin', 'preceptor')`.
+
+### Request body
+
+<ParamField body="user_id" type="string" required>
+  UUID of the user to enroll.
+</ParamField>
+
+<ParamField body="carrera_id" type="string">
+  UUID of the career to enroll the user in. Required when enrolling in a career. Must be a valid UUID.
+</ParamField>
+
+<ParamField body="materia_id" type="string">
+  UUID of the stand-alone subject (a `materia` with `carrera_id = null`) to enroll the user in. Required when enrolling in a free-standing course. Must be a valid UUID.
+</ParamField>
+
+### Response — `201 Created`
+
+<ResponseField name="data" type="object">
+  The newly created `Inscripcion` record, with expanded `carrera` or `materia` data depending on which type of enrolment was created.
+</ResponseField>
+
+### Error responses
+
+| Status | Meaning |
+|--------|---------|
+| `400`  | Validation error, both `carrera_id` and `materia_id` absent, career/subject inactive, or duplicate active enrolment. |
+| `403`  | Caller is not an admin or preceptor. |
+
+### Example
+
+```typescript
+// Enroll in a career
+const res = await fetch("https://api.nuestravoz.edu.ar/api/inscripciones", {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  credentials: "include",
+  body: JSON.stringify({
+    user_id: "e3c1a4f0-1234-5678-abcd-ef0123456789",
+    carrera_id: "a1b2c3d4-1234-5678-abcd-ef0123456789",
+  }),
+});
+const { data } = await res.json();
+console.log(data.estado); // "activa"
+```
+
+```typescript
+// Enroll in a stand-alone course subject
+const res = await fetch("https://api.nuestravoz.edu.ar/api/inscripciones", {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  credentials: "include",
+  body: JSON.stringify({
+    user_id: "e3c1a4f0-1234-5678-abcd-ef0123456789",
+    materia_id: "c9d8e7f6-1234-5678-abcd-ef0123456789",
+  }),
+});
+const { data } = await res.json();
+console.log(data.materia.nombre); // "Taller de Voz"
+```

@@ -1,0 +1,295 @@
+---
+title: "Forum Endpoints: Discussion Threads, Replies, and Reactions"
+sidebarTitle: "Foro"
+description: "REST endpoints under /api/foro for managing per-subject discussion forums — creating threads, posting replies, editing content, and recording reactions."
+---
+
+The forum module (`/api/foro`) provides per-subject discussion boards. Students, teachers, and admins can open threads, post replies, and react to discussions. All write operations (editing and deleting) are restricted to the original author. Reactions use a toggle/upsert pattern — calling the endpoint again simply records the like. All routes require an authenticated session.
+
+---
+
+## Threads
+
+### List threads
+
+<ParamField path="GET /api/foro/:materiaId/hilos" />
+
+Returns all discussion threads for the specified subject, ordered by `created_at` descending (newest first). Each thread includes a nested `autor` object and two aggregated counts computed on the fly: `respuestas_count` and `reacciones_count`.
+
+**Auth:** All authenticated roles
+
+```bash
+curl -X GET https://api.nuestravoz.edu.ar/api/foro/<materiaId>/hilos \
+  -H "Authorization: Bearer <token>"
+```
+
+```typescript
+const response = await fetch(`/api/foro/${materiaId}/hilos`, {
+  headers: { Authorization: `Bearer ${token}` },
+});
+const { data } = await response.json();
+```
+
+<ResponseField name="data" type="ForoHilo[]">
+  Array of thread objects, newest first.
+
+  <ResponseField name="id" type="string">Thread UUID.</ResponseField>
+  <ResponseField name="titulo" type="string">Thread title.</ResponseField>
+  <ResponseField name="contenido" type="string">Thread body text.</ResponseField>
+  <ResponseField name="tags" type="string[]">Topic tags attached to the thread.</ResponseField>
+  <ResponseField name="created_at" type="string">ISO 8601 creation timestamp.</ResponseField>
+  <ResponseField name="autor" type="object">
+    Nested author profile: `nombre`, `apellido`, `avatar_url`, `rol`.
+  </ResponseField>
+  <ResponseField name="respuestas_count" type="number">Total number of replies.</ResponseField>
+  <ResponseField name="reacciones_count" type="number">Total number of likes/reactions.</ResponseField>
+</ResponseField>
+
+---
+
+### Create thread
+
+<ParamField path="POST /api/foro/:materiaId/hilos" />
+
+Opens a new discussion thread in a subject forum. The `autor_id` is derived from the authenticated session.
+
+**Auth:** All authenticated roles
+
+**Request body (`application/json`) — `createForoHiloSchema`:**
+
+<ParamField body="titulo" type="string" required>
+  Thread title. Minimum 2 characters.
+</ParamField>
+
+<ParamField body="contenido" type="string" required>
+  Thread body text. Minimum 2 characters.
+</ParamField>
+
+<ParamField body="tags" type="string[]">
+  Optional array of topic tag strings (e.g. `["examen", "dudas"]`). Defaults to `[]`.
+</ParamField>
+
+```bash
+curl -X POST https://api.nuestravoz.edu.ar/api/foro/<materiaId>/hilos \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "titulo": "Dudas sobre el TP 2",
+    "contenido": "¿La entrega tiene que incluir el guión o solo el audio?",
+    "tags": ["tp2", "dudas"]
+  }'
+```
+
+Returns **201** with the created `ForoHilo` and nested `autor`.
+
+---
+
+### Update thread
+
+<ParamField path="PATCH /api/foro/hilos/:hiloId" />
+
+Partially updates a thread's title, body, or tags. Only the original author of the thread can call this endpoint; any other authenticated user receives **403**.
+
+**Auth:** Any authenticated user (author only)
+
+**Request body (`application/json`) — `updateForoHiloSchema`:**
+
+<ParamField body="titulo" type="string">
+  New title. Minimum 2 characters.
+</ParamField>
+
+<ParamField body="contenido" type="string">
+  New body text. Minimum 2 characters.
+</ParamField>
+
+<ParamField body="tags" type="string[]">
+  Replacement tag array. Replaces the existing tags entirely.
+</ParamField>
+
+```bash
+curl -X PATCH https://api.nuestravoz.edu.ar/api/foro/hilos/<hiloId> \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{"titulo": "Dudas sobre el TP 2 [RESUELTO]"}'
+```
+
+Returns the updated `ForoHilo` with nested `autor`.
+
+---
+
+### Delete thread
+
+<ParamField path="DELETE /api/foro/hilos/:hiloId" />
+
+Permanently deletes a thread. Only the original author can delete their own thread. Deletion cascades — all associated replies (`foro_respuestas`) and reactions (`foro_reacciones`) for this thread are removed first.
+
+**Auth:** Any authenticated user (author only)
+
+```bash
+curl -X DELETE https://api.nuestravoz.edu.ar/api/foro/hilos/<hiloId> \
+  -H "Authorization: Bearer <token>"
+```
+
+Returns `{ data: { ok: true } }`.
+
+---
+
+## Replies
+
+### List replies
+
+<ParamField path="GET /api/foro/hilos/:hiloId/respuestas" />
+
+Returns all replies for a thread, ordered by `created_at` ascending (chronological order). Each reply includes a nested `autor` object.
+
+**Auth:** All authenticated roles
+
+```bash
+curl -X GET https://api.nuestravoz.edu.ar/api/foro/hilos/<hiloId>/respuestas \
+  -H "Authorization: Bearer <token>"
+```
+
+<ResponseField name="data" type="ForoRespuesta[]">
+  Replies in chronological order.
+
+  <ResponseField name="id" type="string">Reply UUID.</ResponseField>
+  <ResponseField name="contenido" type="string">Reply body text.</ResponseField>
+  <ResponseField name="parent_id" type="string | null">UUID of the parent reply for nested threads, or `null` for top-level replies.</ResponseField>
+  <ResponseField name="created_at" type="string">ISO 8601 creation timestamp.</ResponseField>
+  <ResponseField name="autor" type="object">
+    `nombre`, `apellido`, `avatar_url`, `rol`.
+  </ResponseField>
+</ResponseField>
+
+---
+
+### Post reply
+
+<ParamField path="POST /api/foro/hilos/:hiloId/respuestas" />
+
+Posts a new reply to a thread. Supply `parent_id` to nest the reply under an existing reply.
+
+**Auth:** All authenticated roles
+
+**Request body (`application/json`) — `createForoRespuestaSchema`:**
+
+<ParamField body="contenido" type="string" required>
+  Reply text. Minimum 1 character.
+</ParamField>
+
+<ParamField body="parent_id" type="string">
+  Optional UUID of the parent reply. Omit for a top-level reply.
+</ParamField>
+
+```bash
+curl -X POST https://api.nuestravoz.edu.ar/api/foro/hilos/<hiloId>/respuestas \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{"contenido": "Solo el audio, el guión es opcional según el programa."}'
+```
+
+Returns **201** with the created `ForoRespuesta` and nested `autor`.
+
+---
+
+### Update reply
+
+<ParamField path="PATCH /api/foro/respuestas/:respuestaId" />
+
+Updates the body text of a reply. Only the original author of the reply can edit it.
+
+**Auth:** Any authenticated user (author only)
+
+<ParamField body="contenido" type="string" required>
+  New reply text. Minimum 1 character.
+</ParamField>
+
+```bash
+curl -X PATCH https://api.nuestravoz.edu.ar/api/foro/respuestas/<respuestaId> \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{"contenido": "Corregido: el guión sí es obligatorio para el TP 2."}'
+```
+
+Returns the updated `ForoRespuesta` with nested `autor`.
+
+---
+
+### Delete reply
+
+<ParamField path="DELETE /api/foro/respuestas/:respuestaId" />
+
+Permanently deletes a reply. Only the original author of the reply can delete it.
+
+**Auth:** Any authenticated user (author only)
+
+```bash
+curl -X DELETE https://api.nuestravoz.edu.ar/api/foro/respuestas/<respuestaId> \
+  -H "Authorization: Bearer <token>"
+```
+
+Returns `{ data: { ok: true } }`.
+
+---
+
+## Reactions
+
+### Toggle reaction (like)
+
+<ParamField path="POST /api/foro/hilos/:hiloId/reacciones" />
+
+Records a like reaction on a thread for the authenticated user. This endpoint uses an upsert — if the user has already reacted, the call is idempotent and succeeds without duplicating the record. There is no body required.
+
+**Auth:** All authenticated roles
+
+```bash
+curl -X POST https://api.nuestravoz.edu.ar/api/foro/hilos/<hiloId>/reacciones \
+  -H "Authorization: Bearer <token>"
+```
+
+```typescript
+await fetch(`/api/foro/hilos/${hiloId}/reacciones`, {
+  method: "POST",
+  headers: { Authorization: `Bearer ${token}` },
+});
+```
+
+<ResponseField name="data.message" type="string">
+  Always `"Reacción registrada"` on success.
+</ResponseField>
+
+---
+
+## Topics
+
+### List top tags
+
+<ParamField path="GET /api/foro/:materiaId/temas" />
+
+Returns the top 5 most-used tags across all threads in the specified subject, ranked by frequency. Useful for surfacing popular discussion topics.
+
+**Auth:** All authenticated roles
+
+```bash
+curl -X GET https://api.nuestravoz.edu.ar/api/foro/<materiaId>/temas \
+  -H "Authorization: Bearer <token>"
+```
+
+<ResponseField name="data" type="object[]">
+  Up to 5 tag frequency entries, sorted by count descending.
+
+  <ResponseField name="tag" type="string">The tag string.</ResponseField>
+  <ResponseField name="count" type="number">Number of threads that include this tag.</ResponseField>
+</ResponseField>
+
+```json
+{
+  "data": [
+    { "tag": "examen", "count": 12 },
+    { "tag": "tp2", "count": 7 },
+    { "tag": "dudas", "count": 5 },
+    { "tag": "recursos", "count": 3 },
+    { "tag": "horarios", "count": 2 }
+  ]
+}
+```

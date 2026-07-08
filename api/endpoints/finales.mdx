@@ -1,0 +1,220 @@
+---
+title: "Final Grades Endpoints: Entry and Bulk Update"
+sidebarTitle: "Finales"
+description: "REST endpoints under /api/finales for reading and bulk-updating final exam grades per subject. Supports nota, nota_recuperatorio, libre, and regular flags."
+---
+
+The final grades module (`/api/finales`) allows authorised staff to read and bulk-save end-of-year exam results for any subject. Each grade record tracks the numeric score, a retake score, and two boolean condition flags (`libre`, `regular`). The academic year (`anio_academico`) is resolved automatically from the subject record — callers never need to supply it. The companion boletines endpoint generates PDF grade transcripts per student.
+
+---
+
+## Final Grades
+
+### Get final grades for a subject
+
+<ParamField path="GET /api/finales/materia/:materiaId" />
+
+Returns the academic year and a sorted list of all enrolled students paired with their current final grade record for the subject. Students without a grade entry have `null` for all numeric fields and `false` for condition flags.
+
+**Auth:** admin, docente, preceptor (docentes must be assigned to the subject; admins and preceptors have access to any subject)
+
+```bash
+curl -X GET https://api.nuestravoz.edu.ar/api/finales/materia/<materiaId> \
+  -H "Authorization: Bearer <token>"
+```
+
+```typescript
+const response = await fetch(`/api/finales/materia/${materiaId}`, {
+  headers: { Authorization: `Bearer ${token}` },
+});
+const { data } = await response.json();
+// data.anio_academico → 2025
+// data.alumnos → AlumnoNotaFinal[]
+```
+
+<ResponseField name="data" type="FinalesMateriaResponse">
+  <ResponseField name="anio_academico" type="number">
+    The academic year resolved from the subject configuration (e.g. `2025`).
+  </ResponseField>
+  <ResponseField name="alumnos" type="AlumnoNotaFinal[]">
+    Student list sorted alphabetically by `apellido` then `nombre`.
+
+    <ResponseField name="estudiante_id" type="string">Student user UUID.</ResponseField>
+    <ResponseField name="nombre" type="string">Student first name.</ResponseField>
+    <ResponseField name="apellido" type="string">Student last name.</ResponseField>
+    <ResponseField name="email" type="string">Student email address.</ResponseField>
+    <ResponseField name="dni" type="string | null">National ID number, if on file.</ResponseField>
+    <ResponseField name="nota" type="number | null">Final exam grade (1–10), or `null` if not yet entered.</ResponseField>
+    <ResponseField name="nota_recuperatorio" type="number | null">Retake exam grade (1–10), or `null` if not applicable.</ResponseField>
+    <ResponseField name="libre" type="boolean">Whether the student is marked as `libre` (failed by attendance). Defaults to `false`.</ResponseField>
+    <ResponseField name="regular" type="boolean">Whether the student is marked as `regular` (passed coursework, pending final exam). Defaults to `false`.</ResponseField>
+  </ResponseField>
+</ResponseField>
+
+---
+
+### Bulk upsert final grades
+
+<ParamField path="PUT /api/finales/materia/:materiaId" />
+
+Creates or updates final grade records for one or more students in a single request. Uses upsert semantics keyed on `(estudiante_id, materia_id, anio_academico)` — existing records are overwritten, and new records are inserted. Only students enrolled in the subject are accepted; submitting an `estudiante_id` for a non-enrolled student results in a **400** error.
+
+**Auth:** admin, docente, preceptor (docentes must be assigned to the subject)
+
+**Request body (`application/json`) — `bulkUpsertNotasFinalesSchema`:**
+
+<ParamField body="notas" type="UpsertNotaFinal[]" required>
+  Array of grade entries to save. At least one entry is required.
+
+  Each item:
+
+  <ParamField body="notas[].estudiante_id" type="string" required>
+    UUID of the enrolled student.
+  </ParamField>
+
+  <ParamField body="notas[].nota" type="number | null" required>
+    Final exam grade. Must be between 1 and 10, or `null` to clear the grade.
+  </ParamField>
+
+  <ParamField body="notas[].nota_recuperatorio" type="number | null">
+    Retake exam grade. Must be between 1 and 10, or `null`. Defaults to `null`.
+  </ParamField>
+
+  <ParamField body="notas[].libre" type="boolean">
+    Mark the student as `libre`. Defaults to `false`. **Cannot be `true` at the same time as `regular`** — the Zod schema enforces this constraint and returns a validation error if both flags are set.
+  </ParamField>
+
+  <ParamField body="notas[].regular" type="boolean">
+    Mark the student as `regular`. Defaults to `false`. **Cannot be `true` at the same time as `libre`**.
+  </ParamField>
+</ParamField>
+
+```bash
+curl -X PUT https://api.nuestravoz.edu.ar/api/finales/materia/<materiaId> \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "notas": [
+      {
+        "estudiante_id": "3e4a1b2c-...",
+        "nota": 7,
+        "nota_recuperatorio": null,
+        "libre": false,
+        "regular": false
+      },
+      {
+        "estudiante_id": "9f8d7e6a-...",
+        "nota": null,
+        "libre": true,
+        "regular": false
+      }
+    ]
+  }'
+```
+
+```typescript
+const response = await fetch(`/api/finales/materia/${materiaId}`, {
+  method: "PUT",
+  headers: {
+    Authorization: `Bearer ${token}`,
+    "Content-Type": "application/json",
+  },
+  body: JSON.stringify({
+    notas: [
+      { estudiante_id: studentId, nota: 8, libre: false, regular: false },
+    ],
+  }),
+});
+const { data } = await response.json();
+// data.message → "Notas guardadas"
+```
+
+Returns **200** on success:
+
+<ResponseField name="data.message" type="string">
+  Always `"Notas guardadas"` on success.
+</ResponseField>
+
+**Constraint: `libre` and `regular` are mutually exclusive**
+
+The `upsertNotaFinalSchema` applies a `superRefine` rule that rejects any entry where both `libre` and `regular` are `true`. Attempting to save such an entry returns **400** with:
+
+```json
+{
+  "error": "Datos inválidos",
+  "details": {
+    "fieldErrors": {},
+    "formErrors": ["Libre y Regular no pueden estar marcados a la vez"]
+  }
+}
+```
+
+---
+
+## Boletines (Grade Transcripts)
+
+### Download student PDF transcript
+
+<ParamField path="GET /api/boletines/pdf" />
+
+Generates and streams a PDF grade transcript for a specific student in a specific career. The PDF includes the student's personal details, career name, academic year, and a table of subjects with their final grades and condition flags.
+
+**Auth:** admin, preceptor
+
+**Query parameters:**
+
+<ParamField query="estudiante_id" type="string" required>
+  UUID of the student whose transcript to generate.
+</ParamField>
+
+<ParamField query="carrera_id" type="string" required>
+  UUID of the career for which the transcript is generated.
+</ParamField>
+
+```bash
+curl -X GET "https://api.nuestravoz.edu.ar/api/boletines/pdf?estudiante_id=<uuid>&carrera_id=<uuid>" \
+  -H "Authorization: Bearer <token>" \
+  --output boletin.pdf
+```
+
+The response is a binary PDF file:
+
+- **Content-Type:** `application/pdf`
+- **Content-Disposition:** `attachment; filename="<apellido>_<nombre>.pdf"`
+
+The filename is sanitised (special characters replaced) to ensure safe download across operating systems. If the student or career is not found, the endpoint returns **404 JSON**.
+
+### List careers (for transcript selector)
+
+<ParamField path="GET /api/boletines/carreras" />
+
+Returns all active careers. Useful for populating the career selector in the transcript download UI.
+
+**Auth:** admin, preceptor
+
+<ResponseField name="data" type="object[]">
+  <ResponseField name="id" type="string">Career UUID.</ResponseField>
+  <ResponseField name="nombre" type="string">Career name.</ResponseField>
+  <ResponseField name="codigo" type="string">Short code.</ResponseField>
+  <ResponseField name="anio" type="number">Academic year of the career.</ResponseField>
+</ResponseField>
+
+### List students in a career
+
+<ParamField path="GET /api/boletines/carrera/:carreraId/alumnos" />
+
+Returns the career details and a list of enrolled students. Used alongside the PDF endpoint to allow selecting a specific student.
+
+**Auth:** admin, preceptor
+
+```bash
+curl -X GET https://api.nuestravoz.edu.ar/api/boletines/carrera/<carreraId>/alumnos \
+  -H "Authorization: Bearer <token>"
+```
+
+<ResponseField name="data" type="object">
+  <ResponseField name="carrera" type="object">Career context: `id`, `nombre`, `codigo`, `anio`.</ResponseField>
+  <ResponseField name="alumnos" type="BoletinAlumnoResumen[]">
+    Enrolled students: `id`, `nombre`, `apellido`, `dni`, `email`.
+  </ResponseField>
+</ResponseField>

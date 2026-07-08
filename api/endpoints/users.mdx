@@ -1,0 +1,404 @@
+---
+title: "User Management Endpoints: CRUD for Platform Users"
+sidebarTitle: "Users"
+description: "Admin-only REST endpoints under /api/users for listing, creating, updating, and deleting platform users. Supports filtering by role and status."
+---
+
+The `/api/users` router provides full lifecycle management for platform user accounts. All routes (except the preceptor-accessible `/search` endpoint) require the authenticated user to hold the `admin` role — requests from any other role are rejected with `403 Forbidden`. Deleting a user is a soft-delete that sets `status: inactivo` on the `profiles` table rather than destroying the underlying Supabase Auth record.
+
+---
+
+## GET /api/users
+
+Returns a paginated list of all user profiles. Supports full-text search across `nombre`, `apellido`, `email`, and `dni`, and can be filtered by role.
+
+**Auth:** `requireAuth` + `requireRole('admin')`.
+
+### Query parameters
+
+<ParamField query="search" type="string">
+  Case-insensitive substring to match against `nombre`, `apellido`, `email`, or `dni`.
+</ParamField>
+
+<ParamField query="rol" type="string">
+  Filter by role. One of `admin`, `docente`, `estudiante`, or `preceptor`.
+</ParamField>
+
+<ParamField query="page" type="number">
+  Page number (1-based). Defaults to `1`.
+</ParamField>
+
+<ParamField query="limit" type="number">
+  Number of records per page. Defaults to `20`.
+</ParamField>
+
+### Response — `200 OK`
+
+<ResponseField name="data" type="array">
+  Array of `Profile` objects ordered by `created_at` descending.
+  <Expandable title="Profile fields">
+    <ResponseField name="id" type="string">UUID of the profile.</ResponseField>
+    <ResponseField name="nombre" type="string">First name.</ResponseField>
+    <ResponseField name="apellido" type="string">Last name.</ResponseField>
+    <ResponseField name="email" type="string">Email address.</ResponseField>
+    <ResponseField name="dni" type="string | null">National ID number.</ResponseField>
+    <ResponseField name="celular" type="string | null">Phone number.</ResponseField>
+    <ResponseField name="rol" type="string">Role: `admin`, `docente`, `estudiante`, or `preceptor`.</ResponseField>
+    <ResponseField name="status" type="string">Account status: `activo`, `pendiente`, or `inactivo`.</ResponseField>
+    <ResponseField name="avatar_url" type="string | null">Public avatar URL.</ResponseField>
+    <ResponseField name="last_login" type="string | null">ISO 8601 timestamp of last login.</ResponseField>
+    <ResponseField name="created_at" type="string">ISO 8601 creation timestamp.</ResponseField>
+    <ResponseField name="updated_at" type="string">ISO 8601 last-update timestamp.</ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="total" type="number">
+  Total number of matching records (for pagination).
+</ResponseField>
+
+<ResponseField name="page" type="number">
+  Current page number.
+</ResponseField>
+
+<ResponseField name="limit" type="number">
+  Page size used for this response.
+</ResponseField>
+
+### Example
+
+```bash
+curl "https://api.nuestravoz.edu.ar/api/users?rol=docente&page=1&limit=10" \
+  --cookie "nuestravoz_session=<admin-token>"
+```
+
+```json
+{
+  "data": [
+    {
+      "id": "e3c1a4f0-...",
+      "nombre": "Carlos",
+      "apellido": "Paredes",
+      "email": "cparedes@radio.edu.ar",
+      "dni": "29876543",
+      "celular": "+54 9 11 9876-5432",
+      "rol": "docente",
+      "status": "activo",
+      "avatar_url": null,
+      "last_login": "2025-03-10T09:15:00.000Z",
+      "created_at": "2024-08-01T00:00:00.000Z",
+      "updated_at": "2025-03-10T09:15:00.000Z"
+    }
+  ],
+  "total": 1,
+  "page": 1,
+  "limit": 10
+}
+```
+
+---
+
+## GET /api/users/search
+
+Quick search for users by name or DNI, returning a lightweight subset of profile fields. Useful for autocomplete widgets and assignment pickers. Returns up to 30 results.
+
+**Auth:** `requireAuth` + `requireRole('admin', 'preceptor')`.
+
+### Query parameters
+
+<ParamField query="q" type="string">
+  Search term matched case-insensitively against `nombre`, `apellido`, and `dni`.
+</ParamField>
+
+### Response — `200 OK`
+
+<ResponseField name="data" type="array">
+  <Expandable title="fields per item">
+    <ResponseField name="id" type="string">UUID.</ResponseField>
+    <ResponseField name="nombre" type="string">First name.</ResponseField>
+    <ResponseField name="apellido" type="string">Last name.</ResponseField>
+    <ResponseField name="email" type="string">Email address.</ResponseField>
+    <ResponseField name="dni" type="string | null">National ID.</ResponseField>
+    <ResponseField name="rol" type="string">Role.</ResponseField>
+    <ResponseField name="avatar_url" type="string | null">Avatar URL.</ResponseField>
+  </Expandable>
+</ResponseField>
+
+### Example
+
+```typescript
+const res = await fetch(
+  "https://api.nuestravoz.edu.ar/api/users/search?q=Giménez",
+  { credentials: "include" }
+);
+const { data } = await res.json();
+```
+
+---
+
+## GET /api/users/stats
+
+Returns aggregate counts for dashboard widgets.
+
+**Auth:** `requireAuth` + `requireRole('admin')`.
+
+### Response — `200 OK`
+
+<ResponseField name="data" type="object">
+  <Expandable title="fields">
+    <ResponseField name="totalUsuarios" type="number">
+      Total number of user profiles.
+    </ResponseField>
+    <ResponseField name="usuariosActivos" type="number">
+      Number of profiles with `status: activo`.
+    </ResponseField>
+    <ResponseField name="totalEstudiantes" type="number">
+      Number of profiles with `rol: estudiante`.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+### Example
+
+```bash
+curl https://api.nuestravoz.edu.ar/api/users/stats \
+  --cookie "nuestravoz_session=<admin-token>"
+```
+
+```json
+{
+  "data": {
+    "totalUsuarios": 342,
+    "usuariosActivos": 310,
+    "totalEstudiantes": 280
+  }
+}
+```
+
+---
+
+## GET /api/users/:id
+
+Returns the full profile record for a single user.
+
+**Auth:** `requireAuth` + `requireRole('admin')`.
+
+### Path parameters
+
+<ParamField path="id" type="string" required>
+  UUID of the user profile to retrieve.
+</ParamField>
+
+### Response — `200 OK`
+
+<ResponseField name="data" type="object">
+  Full `Profile` record. See [GET /api/users](#get-apiusers) for field descriptions.
+</ResponseField>
+
+### Error responses
+
+| Status | Meaning |
+|--------|---------|
+| `403`  | Caller is not an admin. |
+| `500`  | Database query error. |
+
+### Example
+
+```bash
+curl https://api.nuestravoz.edu.ar/api/users/e3c1a4f0-1234-5678-abcd-ef0123456789 \
+  --cookie "nuestravoz_session=<admin-token>"
+```
+
+---
+
+## POST /api/users
+
+Creates a new platform user. This is the **admin path** to provision accounts; it bypasses the self-registration flow and always creates the account with `status: activo`. A Supabase Auth user is created first; if the subsequent `profiles` insert fails the Auth user is automatically deleted to keep the systems in sync.
+
+**Auth:** `requireAuth` + `requireRole('admin')`.
+
+### Request body
+
+<ParamField body="nombre" type="string" required>
+  First name. Minimum 2 characters.
+</ParamField>
+
+<ParamField body="apellido" type="string" required>
+  Last name. Minimum 2 characters.
+</ParamField>
+
+<ParamField body="email" type="string" required>
+  Email address. Must be unique across the platform.
+</ParamField>
+
+<ParamField body="password" type="string" required>
+  Initial password. Minimum 6 characters.
+</ParamField>
+
+<ParamField body="rol" type="string" required>
+  Role to assign. One of `admin`, `docente`, `estudiante`, or `preceptor`.
+</ParamField>
+
+<ParamField body="dni" type="string">
+  National ID number. Must be unique if provided.
+</ParamField>
+
+<ParamField body="celular" type="string">
+  Phone / mobile number.
+</ParamField>
+
+### Response — `201 Created`
+
+<ResponseField name="data" type="object">
+  The newly created `Profile` record.
+</ResponseField>
+
+### Error responses
+
+| Status | Meaning |
+|--------|---------|
+| `400`  | Validation error, duplicate email, or duplicate DNI. |
+| `403`  | Caller is not an admin. |
+
+### Example
+
+```typescript
+const res = await fetch("https://api.nuestravoz.edu.ar/api/users", {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  credentials: "include",
+  body: JSON.stringify({
+    nombre: "Laura",
+    apellido: "Méndez",
+    email: "lmendez@radio.edu.ar",
+    password: "temporal123",
+    rol: "preceptor",
+    dni: "32100987",
+  }),
+});
+const { data } = await res.json();
+console.log(data.id); // UUID of the new profile
+```
+
+---
+
+## PATCH /api/users/:id
+
+Updates any subset of fields on an existing user profile. If `password` is included it is applied to the Supabase Auth record. If `email` is included the Supabase Auth identity email is also updated after the profile row is saved. Empty strings for `dni` and `celular` are normalised to `null`.
+
+**Auth:** `requireAuth` + `requireRole('admin')`.
+
+### Path parameters
+
+<ParamField path="id" type="string" required>
+  UUID of the profile to update.
+</ParamField>
+
+### Request body
+
+All fields are optional. Send only the fields you wish to change.
+
+<ParamField body="nombre" type="string">
+  Updated first name. Minimum 2 characters.
+</ParamField>
+
+<ParamField body="apellido" type="string">
+  Updated last name. Minimum 2 characters.
+</ParamField>
+
+<ParamField body="email" type="string">
+  Updated email. Must be a valid, unique email address.
+</ParamField>
+
+<ParamField body="password" type="string">
+  New password for the account. Minimum 6 characters.
+</ParamField>
+
+<ParamField body="dni" type="string">
+  Updated national ID. Must be unique. Pass an empty string to clear.
+</ParamField>
+
+<ParamField body="celular" type="string">
+  Updated phone number. Pass an empty string to clear.
+</ParamField>
+
+<ParamField body="rol" type="string">
+  Updated role: `admin`, `docente`, `estudiante`, or `preceptor`.
+</ParamField>
+
+<ParamField body="status" type="string">
+  Updated account status: `activo`, `pendiente`, or `inactivo`. Use this to approve a pending `docente` account.
+</ParamField>
+
+### Response — `200 OK`
+
+<ResponseField name="data" type="object">
+  The updated `Profile` record.
+</ResponseField>
+
+### Error responses
+
+| Status | Meaning |
+|--------|---------|
+| `400`  | Validation error or duplicate DNI. |
+| `403`  | Caller is not an admin. |
+
+### Example
+
+```bash
+curl -X PATCH https://api.nuestravoz.edu.ar/api/users/e3c1a4f0-1234-5678-abcd-ef0123456789 \
+  -H "Content-Type: application/json" \
+  --cookie "nuestravoz_session=<admin-token>" \
+  -d '{ "status": "activo", "rol": "docente" }'
+```
+
+```json
+{
+  "data": {
+    "id": "e3c1a4f0-1234-5678-abcd-ef0123456789",
+    "status": "activo",
+    "rol": "docente"
+  }
+}
+```
+
+---
+
+## DELETE /api/users/:id
+
+Soft-deletes a user by setting their `status` to `inactivo`. The underlying Supabase Auth account is **not** deleted. The user will be blocked from logging in until reactivated via `PATCH /api/users/:id`.
+
+**Auth:** `requireAuth` + `requireRole('admin')`.
+
+### Path parameters
+
+<ParamField path="id" type="string" required>
+  UUID of the profile to deactivate.
+</ParamField>
+
+### Response — `200 OK`
+
+<ResponseField name="data" type="object">
+  <Expandable title="fields">
+    <ResponseField name="message" type="string">
+      `"Usuario desactivado"`
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+### Error responses
+
+| Status | Meaning |
+|--------|---------|
+| `400`  | Database error. |
+| `403`  | Caller is not an admin. |
+
+### Example
+
+```typescript
+const res = await fetch(
+  "https://api.nuestravoz.edu.ar/api/users/e3c1a4f0-1234-5678-abcd-ef0123456789",
+  { method: "DELETE", credentials: "include" }
+);
+const { data } = await res.json();
+console.log(data.message); // "Usuario desactivado"
+```

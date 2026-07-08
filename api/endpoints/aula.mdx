@@ -1,0 +1,695 @@
+---
+title: "Virtual Classroom Endpoints: Subjects, Activities, and Submissions"
+sidebarTitle: "Aula"
+description: "REST endpoints under /api/aula for managing virtual classrooms — including announcements, resources, activities, file submissions, form-based quizzes, and quick-access links."
+---
+
+The virtual classroom (`/api/aula`) is the core module of NuestraVoz — Campus Virtual. It exposes endpoints for every major classroom feature: browsing enrolled subjects, posting announcements, creating and submitting activities (both file-based and form/quiz-based), managing downloadable resources, and configuring quick-access links. All endpoints require a valid session token; role-specific restrictions are noted per endpoint.
+
+---
+
+## Subjects
+
+### List subjects
+
+<ParamField path="GET /api/aula/materias" />
+
+Returns the list of subjects visible to the authenticated user. The response set differs by role:
+
+- **admin / preceptor** — all active subjects including the assigned docente.
+- **docente** — only subjects where `docente_id` matches the caller.
+- **estudiante** — subjects derived from the student's active enrollments (by carrera or by specific materia inscription).
+
+Each subject includes a nested `carrera` object (`nombre`, `anio`) and a `docente` object (`nombre`, `apellido`).
+
+**Auth:** All authenticated roles
+
+```bash
+curl -X GET https://api.nuestravoz.edu.ar/api/aula/materias \
+  -H "Authorization: Bearer <token>"
+```
+
+```typescript
+const response = await fetch("/api/aula/materias", {
+  headers: { Authorization: `Bearer ${token}` },
+});
+const { data } = await response.json();
+```
+
+<ResponseField name="data" type="Materia[]">
+  Array of active subject records.
+
+  <ResponseField name="id" type="string">UUID of the subject.</ResponseField>
+  <ResponseField name="nombre" type="string">Subject name.</ResponseField>
+  <ResponseField name="carrera_id" type="string | null">Parent career UUID.</ResponseField>
+  <ResponseField name="promocional" type="boolean">Whether the subject is promotional.</ResponseField>
+  <ResponseField name="docente_id" type="string | null">Assigned teacher UUID.</ResponseField>
+  <ResponseField name="horario" type="string | null">Legacy schedule string (HH:mm - HH:mm).</ResponseField>
+  <ResponseField name="horarios" type="HorarioCursado[]">Structured schedule entries.</ResponseField>
+  <ResponseField name="zoom_url" type="string | null">Zoom class link.</ResponseField>
+  <ResponseField name="programa_url" type="string | null">Syllabus URL.</ResponseField>
+  <ResponseField name="activa" type="boolean">Whether the subject is active.</ResponseField>
+  <ResponseField name="carrera" type="object">Nested career: `nombre`, `anio`.</ResponseField>
+  <ResponseField name="docente" type="object">Nested teacher: `nombre`, `apellido`.</ResponseField>
+</ResponseField>
+
+---
+
+### List pending activities across all subjects (student)
+
+<ParamField path="GET /api/aula/mis-pendientes" />
+
+Returns all active activities across the student's enrolled subjects that do not yet have a completed submission. Each activity includes a `mi_entrega` field summarising the student's current submission state (`estado`, `nota`, `tardia`). If the caller is not a student, an empty array is returned.
+
+**Auth:** estudiante (other roles receive `{ data: [] }`)
+
+**Query parameters:**
+
+<ParamField query="materiaId" type="string" optional>
+  Filter results to a single subject UUID. Ignored if the student is not enrolled in that subject.
+</ParamField>
+
+```bash
+curl -X GET "https://api.nuestravoz.edu.ar/api/aula/mis-pendientes?materiaId=<uuid>" \
+  -H "Authorization: Bearer <token>"
+```
+
+<ResponseField name="data" type="Actividad[]">
+  Active activities with a `mi_entrega` summary attached to each item.
+
+  <ResponseField name="id" type="string">Activity UUID.</ResponseField>
+  <ResponseField name="titulo" type="string">Activity title.</ResponseField>
+  <ResponseField name="fecha_entrega" type="string | null">ISO 8601 deadline.</ResponseField>
+  <ResponseField name="estado" type="string">Activity state (`activa`, `cerrada`, `terminada`).</ResponseField>
+  <ResponseField name="materia" type="object">Nested `{ nombre }` of the parent subject.</ResponseField>
+  <ResponseField name="mi_entrega" type="object | null">Summary: `estado`, `nota`, `tardia`. `null` if not submitted.</ResponseField>
+</ResponseField>
+
+---
+
+### Get single subject
+
+<ParamField path="GET /api/aula/:materiaId" />
+
+Returns full detail for one subject, including the `carrera` (`nombre`, `codigo`) and `docente` (`id`, `nombre`, `apellido`, `avatar_url`).
+
+**Auth:** All authenticated roles
+
+```bash
+curl -X GET https://api.nuestravoz.edu.ar/api/aula/<materiaId> \
+  -H "Authorization: Bearer <token>"
+```
+
+<ResponseField name="data" type="Materia">
+  Full subject object with nested carrera and docente.
+</ResponseField>
+
+---
+
+## Announcements
+
+### List announcements
+
+<ParamField path="GET /api/aula/:materiaId/anuncios" />
+
+Returns all announcements for a subject, ordered newest-first. Each announcement includes a nested `autor` object with `nombre`, `apellido`, and `avatar_url`.
+
+**Auth:** All authenticated roles
+
+```bash
+curl -X GET https://api.nuestravoz.edu.ar/api/aula/<materiaId>/anuncios \
+  -H "Authorization: Bearer <token>"
+```
+
+<ResponseField name="data" type="Anuncio[]">
+  <ResponseField name="id" type="string">Announcement UUID.</ResponseField>
+  <ResponseField name="titulo" type="string">Title.</ResponseField>
+  <ResponseField name="contenido" type="string">Body text.</ResponseField>
+  <ResponseField name="tipo" type="string">`info` or `warning`.</ResponseField>
+  <ResponseField name="created_at" type="string">ISO 8601 creation timestamp.</ResponseField>
+  <ResponseField name="autor" type="object">`nombre`, `apellido`, `avatar_url`.</ResponseField>
+</ResponseField>
+
+---
+
+### Create announcement
+
+<ParamField path="POST /api/aula/:materiaId/anuncios" />
+
+Creates a new announcement in the specified subject. The `autor_id` is set automatically from the authenticated user.
+
+**Auth:** admin, docente
+
+**Request body (`application/json`):**
+
+<ParamField body="titulo" type="string" required>
+  Announcement title. Minimum 2 characters.
+</ParamField>
+
+<ParamField body="contenido" type="string" required>
+  Announcement body. Minimum 2 characters.
+</ParamField>
+
+<ParamField body="tipo" type="string">
+  Visual severity. One of `info` (default) or `warning`.
+</ParamField>
+
+```bash
+curl -X POST https://api.nuestravoz.edu.ar/api/aula/<materiaId>/anuncios \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{"titulo": "Cambio de horario", "contenido": "La clase del viernes se pasa al sábado.", "tipo": "warning"}'
+```
+
+Returns **201** with the created `Anuncio` object including the nested `autor`.
+
+---
+
+## Activities
+
+### List activities
+
+<ParamField path="GET /api/aula/:materiaId/actividades" />
+
+Returns all activities for a subject ordered by `fecha_entrega` ascending. Each activity includes its `materiales` (attached files). For students, a `mi_entrega` summary (`estado`, `nota`, `tardia`) is appended to each item.
+
+**Auth:** All authenticated roles
+
+```bash
+curl -X GET https://api.nuestravoz.edu.ar/api/aula/<materiaId>/actividades \
+  -H "Authorization: Bearer <token>"
+```
+
+<ResponseField name="data" type="Actividad[]">
+  <ResponseField name="id" type="string">Activity UUID.</ResponseField>
+  <ResponseField name="titulo" type="string">Title.</ResponseField>
+  <ResponseField name="descripcion" type="string | null">Optional description.</ResponseField>
+  <ResponseField name="tipo" type="string">`entregable_simple` or `formulario`.</ResponseField>
+  <ResponseField name="estado" type="string">`activa`, `cerrada`, or `terminada`.</ResponseField>
+  <ResponseField name="fecha_entrega" type="string | null">ISO 8601 deadline.</ResponseField>
+  <ResponseField name="permite_entrega_tardia" type="boolean">Whether late submissions are accepted.</ResponseField>
+  <ResponseField name="materiales" type="ActividadMaterial[]">Attached material files.</ResponseField>
+  <ResponseField name="mi_entrega" type="object | null">Student-only: `estado`, `nota`, `tardia`.</ResponseField>
+</ResponseField>
+
+---
+
+### Create activity
+
+<ParamField path="POST /api/aula/:materiaId/actividades" />
+
+Creates a new activity. When `tipo` is `formulario`, the `preguntas` array must be provided and the total of all `puntos` must equal exactly 10.
+
+**Auth:** admin, docente
+
+**Request body (`application/json`) — `createActividadSchema`:**
+
+<ParamField body="titulo" type="string" required>
+  Activity title. Minimum 2 characters.
+</ParamField>
+
+<ParamField body="descripcion" type="string">
+  Optional description text.
+</ParamField>
+
+<ParamField body="tipo" type="string">
+  Activity type. One of `entregable_simple` (default) or `formulario`.
+</ParamField>
+
+<ParamField body="fecha_entrega" type="string">
+  Optional ISO 8601 or `YYYY-MM-DD` deadline string.
+</ParamField>
+
+<ParamField body="permite_entrega_tardia" type="boolean">
+  Whether to accept submissions after the deadline. Defaults to `true`.
+</ParamField>
+
+<ParamField body="preguntas" type="FormularioPregunta[]">
+  Required when `tipo` is `formulario`. Array of question objects. The sum of all `puntos` must equal 10.
+
+  Each question object:
+  - `enunciado` (string, required) — question text, minimum 2 characters.
+  - `multiple` (boolean) — whether multiple answer options can be selected.
+  - `puntos` (number, positive) — point value for this question.
+  - `opciones` (array, min 2) — answer choices. Each option: `texto` (string), `es_correcta` (boolean). Single-answer questions must have exactly one correct option.
+</ParamField>
+
+```bash
+curl -X POST https://api.nuestravoz.edu.ar/api/aula/<materiaId>/actividades \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "titulo": "TP 1 – Locución",
+    "descripcion": "Grabá un fragmento de 2 minutos y adjuntalo.",
+    "tipo": "entregable_simple",
+    "fecha_entrega": "2025-08-15",
+    "permite_entrega_tardia": false
+  }'
+```
+
+Returns **201** with the created `Actividad` and its `materiales`.
+
+---
+
+### Update activity
+
+<ParamField path="PATCH /api/aula/:materiaId/actividades/:actividadId" />
+
+Partially updates an activity's editable fields. To clear the deadline, send `fecha_entrega: null`.
+
+**Auth:** admin, docente
+
+<ParamField body="titulo" type="string">Updated title (min 2 chars).</ParamField>
+<ParamField body="descripcion" type="string">Updated description.</ParamField>
+<ParamField body="fecha_entrega" type="string | null">New deadline or `null` to remove it.</ParamField>
+<ParamField body="permite_entrega_tardia" type="boolean">Toggle late submission acceptance.</ParamField>
+
+Returns the updated `Actividad` with `materiales`.
+
+---
+
+### Update activity state
+
+<ParamField path="PATCH /api/aula/:materiaId/actividades/:actividadId/estado" />
+
+Changes only the lifecycle state of an activity.
+
+**Auth:** admin, docente
+
+<ParamField body="estado" type="string" required>
+  New state. One of `activa`, `cerrada`, or `terminada`.
+</ParamField>
+
+```bash
+curl -X PATCH https://api.nuestravoz.edu.ar/api/aula/<materiaId>/actividades/<actividadId>/estado \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{"estado": "cerrada"}'
+```
+
+Returns the updated `Actividad`.
+
+---
+
+### Delete activity
+
+<ParamField path="DELETE /api/aula/:materiaId/actividades/:actividadId" />
+
+Permanently deletes an activity and its associated data.
+
+**Auth:** admin, docente
+
+```bash
+curl -X DELETE https://api.nuestravoz.edu.ar/api/aula/<materiaId>/actividades/<actividadId> \
+  -H "Authorization: Bearer <token>"
+```
+
+Returns `{ data: { ok: true } }`.
+
+---
+
+## File Submissions
+
+### Get my submission (student)
+
+<ParamField path="GET /api/aula/:materiaId/actividades/:actividadId/mi-entrega" />
+
+Returns the authenticated student's submission for an activity, including all attached files (`archivos`). Returns `{ data: null }` if the student has not yet submitted.
+
+**Auth:** estudiante (must be enrolled in the subject)
+
+```bash
+curl -X GET https://api.nuestravoz.edu.ar/api/aula/<materiaId>/actividades/<actividadId>/mi-entrega \
+  -H "Authorization: Bearer <token>"
+```
+
+<ResponseField name="data" type="Entrega | null">
+  <ResponseField name="id" type="string">Submission UUID.</ResponseField>
+  <ResponseField name="estado" type="string">`entregada` or `calificada`.</ResponseField>
+  <ResponseField name="nota" type="number | null">Grade (1–10), assigned by teacher.</ResponseField>
+  <ResponseField name="comentario" type="string | null">Student comment.</ResponseField>
+  <ResponseField name="tardia" type="boolean">Whether submitted after the deadline.</ResponseField>
+  <ResponseField name="archivos" type="EntregaArchivo[]">Attached file records: `id`, `nombre`, `storage_path`.</ResponseField>
+</ResponseField>
+
+---
+
+### Submit or resubmit (file upload)
+
+<ParamField path="POST /api/aula/:materiaId/actividades/:actividadId/entrega" />
+
+Creates or updates a file-based submission. Accepts `multipart/form-data` with up to 10 files (20 MB per file). If a submission already exists, it is updated in place (files are appended). The `tardia` flag is set automatically when the current time is past `fecha_entrega`.
+
+**Auth:** estudiante (must be enrolled in the subject)
+
+**Form fields:**
+
+<ParamField body="archivos" type="file[]" required>
+  One or more files to attach (field name `archivos`). At least one file is required for new submissions.
+</ParamField>
+
+<ParamField body="comentario" type="string">
+  Optional text comment to accompany the submission.
+</ParamField>
+
+```bash
+curl -X POST https://api.nuestravoz.edu.ar/api/aula/<materiaId>/actividades/<actividadId>/entrega \
+  -H "Authorization: Bearer <token>" \
+  -F "archivos=@locución.mp3" \
+  -F "comentario=Primera versión del ejercicio"
+```
+
+Returns **201** (new submission) or **200** (updated submission) with the full `Entrega` object and `archivos`.
+
+---
+
+### Grade a submission
+
+<ParamField path="PATCH /api/aula/:materiaId/actividades/:actividadId/entregas/:entregaId" />
+
+Assigns a numeric grade to a file-based submission, setting its `estado` to `calificada`.
+
+**Auth:** admin, docente
+
+<ParamField body="nota" type="number" required>
+  Grade value. Must be between 1 and 10 (inclusive).
+</ParamField>
+
+```bash
+curl -X PATCH https://api.nuestravoz.edu.ar/api/aula/<materiaId>/actividades/<actividadId>/entregas/<entregaId> \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{"nota": 8}'
+```
+
+Returns the updated `Entrega` with the nested `estudiante` profile and `archivos`.
+
+---
+
+### List all submissions for an activity (teacher)
+
+<ParamField path="GET /api/aula/:materiaId/actividades/:actividadId/entregas" />
+
+Returns every student submission for an activity, ordered by `updated_at` descending. Each submission includes the nested `estudiante` profile and `archivos`.
+
+**Auth:** admin, docente
+
+```bash
+curl -X GET https://api.nuestravoz.edu.ar/api/aula/<materiaId>/actividades/<actividadId>/entregas \
+  -H "Authorization: Bearer <token>"
+```
+
+<ResponseField name="data" type="Entrega[]">
+  Array of submission objects. Each includes `estudiante` (`id`, `nombre`, `apellido`, `email`, `avatar_url`) and `archivos`.
+</ResponseField>
+
+---
+
+### Delete a submission file
+
+<ParamField path="DELETE /api/aula/entregas/archivos/:archivoId" />
+
+Removes a specific file from an existing submission. Only the student who owns the submission can delete their own files.
+
+**Auth:** estudiante
+
+Returns `{ data: { ok: true } }`.
+
+---
+
+## Form Activities
+
+### Get form questions
+
+<ParamField path="GET /api/aula/:materiaId/actividades/:actividadId/formulario" />
+
+Returns the questions and answer options for a form-type activity. Teachers and admins receive questions with the `es_correcta` flag visible. Students who have already submitted see questions with answers revealed; students who have not yet submitted receive questions with `es_correcta` hidden (correct answers are obscured).
+
+**Auth:** All authenticated roles
+
+```bash
+curl -X GET https://api.nuestravoz.edu.ar/api/aula/<materiaId>/actividades/<actividadId>/formulario \
+  -H "Authorization: Bearer <token>"
+```
+
+<ResponseField name="data" type="FormularioPregunta[]">
+  <ResponseField name="id" type="string">Question UUID.</ResponseField>
+  <ResponseField name="enunciado" type="string">Question text.</ResponseField>
+  <ResponseField name="multiple" type="boolean">Whether multiple answers are allowed.</ResponseField>
+  <ResponseField name="puntos" type="number">Point value.</ResponseField>
+  <ResponseField name="opciones" type="FormularioOpcion[]">
+    Answer choices. `es_correcta` may be omitted for students before submission.
+  </ResponseField>
+</ResponseField>
+
+---
+
+### Submit form answers
+
+<ParamField path="POST /api/aula/:materiaId/actividades/:actividadId/formulario-entrega" />
+
+Submits a student's answers to a form activity. Grading is computed server-side immediately. Submission is rejected if: the student has already answered, the activity is `cerrada`/`terminada`, the deadline has passed and `permite_entrega_tardia` is `false`, or any question is left unanswered.
+
+**Auth:** estudiante (must be enrolled in the subject)
+
+**Request body (`application/json`) — `enviarFormularioSchema`:**
+
+<ParamField body="respuestas" type="Respuesta[]" required>
+  Array of answer objects. Must include one entry per question.
+
+  Each item:
+  - `pregunta_id` (UUID, required) — the question being answered.
+  - `opcion_ids` (UUID[], min 1, required) — selected option(s). Single-answer questions must have exactly one entry.
+</ParamField>
+
+```bash
+curl -X POST https://api.nuestravoz.edu.ar/api/aula/<materiaId>/actividades/<actividadId>/formulario-entrega \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "respuestas": [
+      { "pregunta_id": "<uuid>", "opcion_ids": ["<uuid>"] },
+      { "pregunta_id": "<uuid>", "opcion_ids": ["<uuid>", "<uuid>"] }
+    ]
+  }'
+```
+
+Returns **201** with `{ data: { entrega, resultados, nota } }`.
+
+<ResponseField name="data.entrega" type="Entrega">Stored submission record (estado: `calificada`).</ResponseField>
+<ResponseField name="data.nota" type="number">Computed grade (0–10).</ResponseField>
+<ResponseField name="data.resultados" type="ResultadoPregunta[]">
+  Per-question breakdown: `pregunta_id`, `enunciado`, `puntos`, `puntos_obtenidos`, `opciones` with `seleccionada` and `es_correcta` flags.
+</ResponseField>
+
+---
+
+### Get my form submission and results (student)
+
+<ParamField path="GET /api/aula/:materiaId/actividades/:actividadId/mi-entrega-formulario" />
+
+Returns the student's own form submission together with a full per-question breakdown. Returns `{ data: null }` if the student has not answered yet.
+
+**Auth:** estudiante (must be enrolled)
+
+---
+
+### List all form results (teacher)
+
+<ParamField path="GET /api/aula/:materiaId/actividades/:actividadId/formulario-resultados" />
+
+Returns every enrolled student paired with their form submission status. Students who have not submitted appear with `entrega: null`.
+
+**Auth:** admin, docente
+
+<ResponseField name="data" type="FormularioResultadoAlumno[]">
+  <ResponseField name="estudiante" type="object">`id`, `nombre`, `apellido`, `email`, `avatar_url`.</ResponseField>
+  <ResponseField name="entrega" type="object | null">Submission summary: `id`, `estado`, `nota`, `tardia`, `updated_at`.</ResponseField>
+</ResponseField>
+
+---
+
+### Get a student's form answers (teacher)
+
+<ParamField path="GET /api/aula/:materiaId/actividades/:actividadId/entregas/:entregaId/respuestas" />
+
+Returns a specific student's form submission with a complete per-question correctness breakdown.
+
+**Auth:** admin, docente
+
+<ResponseField name="data.entrega" type="Entrega">Full submission with nested `estudiante` profile.</ResponseField>
+<ResponseField name="data.nota" type="number">Computed grade.</ResponseField>
+<ResponseField name="data.resultados" type="ResultadoPregunta[]">Per-question result breakdown.</ResponseField>
+
+---
+
+## Resources
+
+### List resources
+
+<ParamField path="GET /api/aula/:materiaId/recursos" />
+
+Returns all downloadable resources for a subject, ordered newest-first. Each resource includes the uploader's `nombre` and `apellido`.
+
+**Auth:** All authenticated roles
+
+```bash
+curl -X GET https://api.nuestravoz.edu.ar/api/aula/<materiaId>/recursos \
+  -H "Authorization: Bearer <token>"
+```
+
+<ResponseField name="data" type="Recurso[]">
+  <ResponseField name="id" type="string">Resource UUID.</ResponseField>
+  <ResponseField name="nombre" type="string">Display name.</ResponseField>
+  <ResponseField name="descripcion" type="string | null">Optional description.</ResponseField>
+  <ResponseField name="storage_path" type="string">Public URL of the stored file.</ResponseField>
+  <ResponseField name="tipo" type="string">Inferred type: `imagen`, `video`, `audio`, `documento`, `hoja`, or `presentacion`.</ResponseField>
+  <ResponseField name="subidor" type="object">`nombre`, `apellido` of uploader.</ResponseField>
+</ResponseField>
+
+---
+
+### Upload resource
+
+<ParamField path="POST /api/aula/:materiaId/recursos" />
+
+Uploads a new resource file to a subject. Accepts `multipart/form-data` with a single file (max 20 MB). The file `tipo` is inferred automatically from the MIME type.
+
+**Auth:** admin, docente
+
+**Form fields:**
+
+<ParamField body="archivo" type="file" required>
+  The file to upload (field name `archivo`).
+</ParamField>
+
+<ParamField body="nombre" type="string" required>
+  Display name. 1–150 characters.
+</ParamField>
+
+<ParamField body="descripcion" type="string">
+  Optional description. Maximum 2000 characters.
+</ParamField>
+
+```bash
+curl -X POST https://api.nuestravoz.edu.ar/api/aula/<materiaId>/recursos \
+  -H "Authorization: Bearer <token>" \
+  -F "archivo=@programa.pdf" \
+  -F "nombre=Programa de la materia" \
+  -F "descripcion=Versión 2025"
+```
+
+Returns **201** with the created `Recurso` including the nested `subidor`.
+
+---
+
+### Delete resource
+
+<ParamField path="DELETE /api/aula/:materiaId/recursos/:recursoId" />
+
+Permanently deletes a resource record (the file in storage is not automatically removed).
+
+**Auth:** admin, docente
+
+Returns `{ data: { ok: true } }`.
+
+---
+
+## Quick Links
+
+### List quick links
+
+<ParamField path="GET /api/aula/:materiaId/accesos" />
+
+Returns all quick-access links for a subject, ordered by `orden` then `created_at` ascending.
+
+**Auth:** All authenticated roles
+
+```bash
+curl -X GET https://api.nuestravoz.edu.ar/api/aula/<materiaId>/accesos \
+  -H "Authorization: Bearer <token>"
+```
+
+<ResponseField name="data" type="AccesoRapido[]">
+  <ResponseField name="id" type="string">Link UUID.</ResponseField>
+  <ResponseField name="nombre" type="string">Display label.</ResponseField>
+  <ResponseField name="icono" type="string">Material Symbols icon identifier.</ResponseField>
+  <ResponseField name="url" type="string">Target URL.</ResponseField>
+  <ResponseField name="orden" type="number">Sort position.</ResponseField>
+</ResponseField>
+
+---
+
+### Create quick link
+
+<ParamField path="POST /api/aula/:materiaId/accesos" />
+
+Adds a new quick-access link to the subject.
+
+**Auth:** admin, docente
+
+<ParamField body="nombre" type="string" required>
+  Display label. Minimum 2 characters.
+</ParamField>
+
+<ParamField body="icono" type="string" required>
+  Icon identifier from the allowed set: `link`, `video_camera_front`, `menu_book`, `groups`, `language`, `description`, `quiz`, `calendar_month`, `folder`, `email`, `school`, `cloud_download`, `visibility`, `open_in_new`.
+</ParamField>
+
+<ParamField body="url" type="string" required>
+  Fully qualified URL (must include protocol).
+</ParamField>
+
+```bash
+curl -X POST https://api.nuestravoz.edu.ar/api/aula/<materiaId>/accesos \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{"nombre": "Clase por Zoom", "icono": "video_camera_front", "url": "https://zoom.us/j/123456789"}'
+```
+
+Returns **201** with the created `AccesoRapido`.
+
+---
+
+### Update quick link
+
+<ParamField path="PUT /api/aula/:materiaId/accesos/:accesoId" />
+
+Updates any combination of `nombre`, `icono`, and `url` for an existing quick link. All fields are optional.
+
+**Auth:** admin, docente
+
+Returns the updated `AccesoRapido`.
+
+---
+
+### Delete quick link
+
+<ParamField path="DELETE /api/aula/:materiaId/accesos/:accesoId" />
+
+Permanently deletes a quick-access link.
+
+**Auth:** admin, docente
+
+Returns `{ data: { ok: true } }`.
+
+---
+
+## Roster
+
+### List enrolled students
+
+<ParamField path="GET /api/aula/:materiaId/alumnos" />
+
+Returns the list of students enrolled in a subject (via carrera-level or subject-specific inscriptions). Each entry includes the student's profile (`id`, `nombre`, `apellido`, `email`, `avatar_url`).
+
+**Auth:** admin, docente
+
+```bash
+curl -X GET https://api.nuestravoz.edu.ar/api/aula/<materiaId>/alumnos \
+  -H "Authorization: Bearer <token>"
+```
+
+<ResponseField name="data" type="object[]">
+  Enrollment records with a nested `usuario` profile: `id`, `nombre`, `apellido`, `email`, `avatar_url`.
+</ResponseField>

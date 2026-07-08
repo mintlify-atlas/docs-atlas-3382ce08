@@ -1,0 +1,132 @@
+{
+  "projectType": "saas",
+  "projectName": "NuestraVoz — Campus Virtual",
+  "projectDescription": "A full-stack virtual campus platform for Universidad de Radiolocución built with Astro, React, Express.js, and Supabase, providing academic management for students, teachers, and administrators.",
+  "theme": "almond",
+  "primaryColor": "#FF6600",
+  "lightColor": "#FFF6F0",
+  "darkColor": "#1F1A17",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Guides",
+        "groups": [
+          {
+            "group": "Getting Started",
+            "pages": [
+              "introduction",
+              "quickstart",
+              "architecture"
+            ]
+          },
+          {
+            "group": "Core Features",
+            "pages": [
+              "features/virtual-classroom",
+              "features/activities-and-submissions",
+              "features/forums",
+              "features/grade-book",
+              "features/bulletins"
+            ]
+          },
+          {
+            "group": "User Roles",
+            "pages": [
+              "roles/overview",
+              "roles/admin",
+              "roles/teacher",
+              "roles/student",
+              "roles/preceptor"
+            ]
+          },
+          {
+            "group": "Configuration & Deployment",
+            "pages": [
+              "deployment/environment",
+              "deployment/database",
+              "deployment/self-hosting"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "API Reference",
+        "groups": [
+          {
+            "group": "Overview",
+            "pages": [
+              "api/overview",
+              "api/authentication"
+            ]
+          },
+          {
+            "group": "Endpoints",
+            "pages": [
+              "api/endpoints/auth",
+              "api/endpoints/users",
+              "api/endpoints/carreras",
+              "api/endpoints/aula",
+              "api/endpoints/foro",
+              "api/endpoints/finales",
+              "api/endpoints/dashboard"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Role-based access control with admin, docente, estudiante, and preceptor roles",
+    "Virtual classroom (Aula Virtual) per subject with announcements, activities, and resources",
+    "Activity submissions (file upload and online forms) with grading",
+    "Discussion forums per subject with threaded replies and reactions",
+    "Final grade management with regular and free examination modes",
+    "Academic career and subject management with scheduled enrollment",
+    "Student and teacher dashboards with personalized stats",
+    "PDF grade bulletin generation and download",
+    "Audit log of all platform actions",
+    "Supabase-backed authentication with session cookie management",
+    "Quick-access links per subject (Zoom, program syllabi, external resources)"
+  ],
+  "publicApiSurface": [
+    "POST /api/auth/register",
+    "POST /api/auth/login",
+    "POST /api/auth/logout",
+    "GET /api/auth/me",
+    "GET /api/users",
+    "POST /api/users",
+    "PATCH /api/users/:id",
+    "GET /api/carreras",
+    "POST /api/carreras",
+    "POST /api/carreras/materias",
+    "PATCH /api/carreras/materias/:id",
+    "GET /api/aula/materias",
+    "GET /api/aula/:materiaId",
+    "GET /api/aula/:materiaId/anuncios",
+    "POST /api/aula/:materiaId/anuncios",
+    "GET /api/aula/:materiaId/actividades",
+    "POST /api/aula/:materiaId/actividades",
+    "POST /api/aula/:materiaId/actividades/:actividadId/entrega",
+    "PATCH /api/aula/:materiaId/actividades/:actividadId/entregas/:entregaId",
+    "GET /api/aula/:materiaId/actividades/:actividadId/formulario",
+    "POST /api/aula/:materiaId/actividades/:actividadId/formulario-entrega",
+    "GET /api/aula/:materiaId/recursos",
+    "POST /api/aula/:materiaId/recursos",
+    "GET /api/aula/:materiaId/accesos",
+    "POST /api/aula/:materiaId/accesos",
+    "GET /api/foro/:materiaId/hilos",
+    "POST /api/foro/:materiaId/hilos",
+    "GET /api/foro/hilos/:hiloId/respuestas",
+    "POST /api/foro/hilos/:hiloId/respuestas",
+    "GET /api/finales/materia/:materiaId",
+    "PUT /api/finales/materia/:materiaId",
+    "GET /api/inscripciones/usuario/:userId",
+    "POST /api/inscripciones",
+    "GET /api/dashboard/stats",
+    "GET /api/dashboard/alumno",
+    "GET /api/dashboard/docente",
+    "GET /api/boletines/:userId",
+    "GET /api/perfil",
+    "PATCH /api/perfil"
+  ]
+}

@@ -1,0 +1,230 @@
+---
+title: "Discussion Forums: Threaded Debates per Subject"
+sidebarTitle: "Forums"
+description: "NuestraVoz discussion forums are scoped per subject. Students and teachers post threads with tags, reply in threads, and react with likes. Top tags surface as trending topics."
+---
+
+Every subject (materia) in NuestraVoz includes a built-in discussion forum. Forums encourage async communication between students and teachers around specific course content. Threads can be tagged to organise topics, replies can be nested, and any user can like a thread with a single tap. The five most-used tags per subject are automatically surfaced as **trending topics** in the sidebar.
+
+## Forum Structure
+
+Forums follow a two-level hierarchy: **hilos** (threads) at the top level and **respuestas** (replies) underneath each thread. Replies support a `parent_id` field for nested, threaded discussions.
+
+<CardGroup cols={2}>
+  <Card title="Hilos (Threads)" icon="comments">
+    Top-level discussion posts. Each hilo belongs to one materia and can carry an array of free-form text tags.
+  </Card>
+  <Card title="Respuestas (Replies)" icon="reply">
+    Responses to a thread. Set `parent_id` to another reply's UUID to create a nested sub-thread.
+  </Card>
+</CardGroup>
+
+## Threads (Hilos)
+
+### Listing Threads
+
+```bash
+GET /api/foro/:materiaId/hilos
+```
+
+The response array includes the `autor` profile (`nombre`, `apellido`, `avatar_url`, `rol`) plus two computed counters:
+
+<ParamField query="materiaId" type="string" required>
+  UUID of the subject whose forum you want to browse.
+</ParamField>
+
+```typescript
+interface ForoHilo {
+  id: string;
+  materia_id: string;
+  autor_id: string;
+  titulo: string;
+  contenido: string;
+  tags: string[];
+  created_at: string;
+  autor?: {
+    nombre: string;
+    apellido: string;
+    avatar_url: string | null;
+    rol: string;
+  };
+  respuestas_count: number;   // total replies in this thread
+  reacciones_count: number;   // total likes on this thread
+}
+```
+
+Threads are ordered by `created_at` descending — newest first.
+
+### Creating a Thread
+
+Any authenticated user (student, teacher, admin, preceptor) can open a new thread.
+
+```json
+POST /api/foro/:materiaId/hilos
+
+{
+  "titulo": "Consulta sobre el TP de géneros radiales",
+  "contenido": "Hola, tenía una duda sobre el formato esperado para el informe. ¿Tiene que tener introducción y cierre explícitos?",
+  "tags": ["tp2", "generos", "consulta"]
+}
+```
+
+<ParamField body="titulo" type="string" required>
+  Thread headline. Minimum 2 characters.
+</ParamField>
+
+<ParamField body="contenido" type="string" required>
+  Body of the thread. Minimum 2 characters.
+</ParamField>
+
+<ParamField body="tags" type="string[]">
+  Optional array of free-form tag strings. Used to calculate trending topics.
+</ParamField>
+
+### Editing and Deleting Threads
+
+Only the **original author** can edit or delete their own thread. The server verifies `autor_id === req.user.id` before allowing the operation.
+
+```json
+PATCH /api/foro/hilos/:hiloId
+
+{
+  "titulo": "Actualización: consulta sobre el TP",
+  "contenido": "... updated content ...",
+  "tags": ["tp2", "generos"]
+}
+```
+
+<Warning>
+  Deleting a thread (`DELETE /api/foro/hilos/:hiloId`) also cascades and removes **all replies and reactions** belonging to that thread. This action cannot be undone.
+</Warning>
+
+## Replies (Respuestas)
+
+### Listing Replies
+
+```bash
+GET /api/foro/hilos/:hiloId/respuestas
+```
+
+Replies are returned ordered by `created_at` ascending (oldest first), so the conversation reads chronologically. Each reply includes the author's full profile and a `parent_id` for threading:
+
+```typescript
+interface ForoRespuesta {
+  id: string;
+  hilo_id: string;
+  autor_id: string;
+  contenido: string;
+  parent_id: string | null;   // null = direct reply to thread
+  created_at: string;
+  autor?: {
+    nombre: string;
+    apellido: string;
+    avatar_url: string | null;
+    rol: string;
+  };
+}
+```
+
+### Posting a Reply
+
+```json
+POST /api/foro/hilos/:hiloId/respuestas
+
+{
+  "contenido": "Sí, el informe debe tener introducción, desarrollo y cierre. Revisá el material de la Clase 3.",
+  "parent_id": "uuid-of-another-reply"   // optional, omit for top-level reply
+}
+```
+
+<ParamField body="contenido" type="string" required>
+  Text of the reply. Minimum 1 character.
+</ParamField>
+
+<ParamField body="parent_id" type="string">
+  UUID of another reply to nest this response beneath. Omit for a direct reply to the thread.
+</ParamField>
+
+### Editing and Deleting Replies
+
+Like threads, only the **original author** can edit or delete their own replies.
+
+```json
+PATCH /api/foro/respuestas/:respuestaId
+
+{
+  "contenido": "Actualizá el texto de la respuesta aquí."
+}
+```
+
+## Reactions (Likes)
+
+Any authenticated user can like a thread. The endpoint uses an **upsert** — calling it a second time for the same user and thread does not create a duplicate reaction.
+
+```bash
+POST /api/foro/hilos/:hiloId/reacciones
+```
+
+No request body is required. The reaction is recorded as `{ hilo_id, user_id }`. The `reacciones_count` on the thread list endpoint reflects the current total.
+
+<Note>
+  Reactions are currently limited to a single "like" per user per thread. There is no endpoint to remove a reaction.
+</Note>
+
+## Trending Topics
+
+The trending topics sidebar panel is powered by a lightweight tag-frequency query:
+
+```bash
+GET /api/foro/:materiaId/temas
+```
+
+Response:
+
+```json
+{
+  "data": [
+    { "tag": "tp2",      "count": 12 },
+    { "tag": "generos",  "count": 9  },
+    { "tag": "consulta", "count": 7  },
+    { "tag": "parcial",  "count": 4  },
+    { "tag": "horario",  "count": 2  }
+  ]
+}
+```
+
+The endpoint scans all thread `tags` arrays for the given materia, counts each tag's frequency, sorts descending, and returns the **top 5**. This data refreshes every time the forum tab is loaded.
+
+## Permissions Summary
+
+<Accordion title="Who can do what in the forum?">
+  | Action                        | Estudiante | Docente | Admin | Preceptor |
+  |-------------------------------|:----------:|:-------:|:-----:|:---------:|
+  | Read threads and replies      | ✅         | ✅      | ✅    | ✅        |
+  | Create a thread               | ✅         | ✅      | ✅    | ✅        |
+  | Edit / delete own thread      | ✅         | ✅      | ✅    | ✅        |
+  | Edit / delete others' threads | ❌         | ❌      | ❌    | ❌        |
+  | Post a reply                  | ✅         | ✅      | ✅    | ✅        |
+  | Edit / delete own reply       | ✅         | ✅      | ✅    | ✅        |
+  | Like a thread                 | ✅         | ✅      | ✅    | ✅        |
+  | View trending topics          | ✅         | ✅      | ✅    | ✅        |
+</Accordion>
+
+<Tip>
+  In the classroom UI, teacher replies are visually distinguished with a coloured left border and a role badge, so students can instantly identify authoritative responses from the docente.
+</Tip>
+
+## Forum API Reference
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET`  | `/api/foro/:materiaId/hilos` | List all threads with counts |
+| `POST` | `/api/foro/:materiaId/hilos` | Create a new thread |
+| `PATCH`| `/api/foro/hilos/:hiloId` | Edit own thread |
+| `DELETE`| `/api/foro/hilos/:hiloId` | Delete own thread (cascades replies + reactions) |
+| `GET`  | `/api/foro/hilos/:hiloId/respuestas` | List replies for a thread |
+| `POST` | `/api/foro/hilos/:hiloId/respuestas` | Post a reply |
+| `PATCH`| `/api/foro/respuestas/:respuestaId` | Edit own reply |
+| `DELETE`| `/api/foro/respuestas/:respuestaId` | Delete own reply |
+| `POST` | `/api/foro/hilos/:hiloId/reacciones` | Like a thread |
+| `GET`  | `/api/foro/:materiaId/temas` | Top-5 trending tags |

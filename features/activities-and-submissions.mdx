@@ -1,0 +1,266 @@
+---
+title: "Activities, Submissions, and Automated Form Grading"
+sidebarTitle: "Activities & Submissions"
+description: "NuestraVoz supports two activity types: simple file submissions and auto-graded online forms. Teachers set deadlines, manage late submissions, and assign grades 1–10."
+---
+
+Activities (actividades) are the primary assessment tool inside each virtual classroom. NuestraVoz offers two distinct activity types — a straightforward file upload and a fully auto-graded online form — both managed through the same lifecycle of states and the same deadline and late-submission controls.
+
+## Activity Types
+
+<CardGroup cols={2}>
+  <Card title="entregable_simple" icon="file-arrow-up">
+    Students upload one or more files (up to 10 per submission, 20 MB each). The teacher manually reviews the files and assigns a grade.
+  </Card>
+  <Card title="formulario" icon="list-check">
+    The teacher builds a multiple-choice questionnaire. When a student submits their answers the system calculates the score automatically — no manual grading needed.
+  </Card>
+</CardGroup>
+
+<Note>
+  Two additional types — `trabajo_practico` and `examen` — appear in the `ACTIVIDAD_TIPOS` constant but are not yet enabled in the interface (marked `enabled: false`).
+</Note>
+
+## Activity Lifecycle
+
+Every activity moves through three states:
+
+<Steps>
+  <Step title="activa">
+    The activity is open. Students who are enrolled can submit (subject to deadline rules). This is the initial state when an activity is created.
+  </Step>
+  <Step title="cerrada">
+    The teacher has manually closed submissions. Students cannot submit new responses; existing submissions remain visible. The teacher can reopen the activity at any time.
+  </Step>
+  <Step title="terminada">
+    The activity is fully concluded. No further submissions are accepted. The state is set by the teacher via `PATCH /api/aula/:materiaId/actividades/:actividadId/estado`.
+  </Step>
+</Steps>
+
+## Creating an Activity
+
+Only `admin` and `docente` users may create activities.
+
+```json
+POST /api/aula/:materiaId/actividades
+
+{
+  "titulo": "Trabajo Práctico N°2",
+  "descripcion": "Grabá un informe radial de 3 minutos sobre un tema de actualidad.",
+  "tipo": "entregable_simple",
+  "fecha_entrega": "2025-09-15T23:59:00.000Z",
+  "permite_entrega_tardia": false
+}
+```
+
+<ParamField body="titulo" type="string" required>
+  Name of the activity shown to students. Minimum 2 characters.
+</ParamField>
+
+<ParamField body="tipo" type="string" default="entregable_simple">
+  Activity type. Either `entregable_simple` or `formulario`.
+</ParamField>
+
+<ParamField body="fecha_entrega" type="string">
+  ISO 8601 deadline. If omitted the activity has no deadline.
+</ParamField>
+
+<ParamField body="permite_entrega_tardia" type="boolean" default="true">
+  When `false` the submission endpoint rejects any attempt after `fecha_entrega` if the student has not already started their submission.
+</ParamField>
+
+<ParamField body="preguntas" type="array">
+  Required only when `tipo` is `formulario`. An array of question objects — see the [Formulario Schema](#formulario-schema) section below.
+</ParamField>
+
+## File Submissions (entregable_simple)
+
+Students submit work via `POST /api/aula/:materiaId/actividades/:actividadId/entrega` using `multipart/form-data`.
+
+<CardGroup cols={2}>
+  <Card title="File limits" icon="paperclip">
+    Up to **10 files** per submission, **20 MB** each. Files are stored in Supabase Storage at `entregas/:actividadId/:userId/:timestamp_filename`.
+  </Card>
+  <Card title="Re-submission" icon="rotate">
+    If a submission already exists the endpoint updates it (HTTP 200) rather than creating a duplicate. Students can add more files or update their comment until the activity is graded or closed.
+  </Card>
+</CardGroup>
+
+### Late Submissions
+
+When a student submits after `fecha_entrega`:
+
+- If `permite_entrega_tardia` is `true` the submission is accepted and stored with `tardia: true`.
+- If `permite_entrega_tardia` is `false` and no prior submission exists, the endpoint returns `403 La entrega está cerrada`.
+
+<Warning>
+  Once a submission has been **calificada** the student can no longer update it, regardless of late-submission policy.
+</Warning>
+
+### Submission States
+
+| `estado`    | Meaning |
+|-------------|---------|
+| `entregada` | Student has uploaded files; awaiting teacher review. |
+| `calificada`| Teacher has assigned a grade (or the form was auto-graded). |
+
+## Formularios: Auto-Graded Online Forms
+
+When `tipo` is `formulario` the teacher builds the questionnaire in the same `POST /api/aula/:materiaId/actividades` request, passing a `preguntas` array.
+
+### Formulario Schema
+
+```typescript
+// One question inside the `preguntas` array
+{
+  enunciado: string;        // The question text (min 2 chars)
+  multiple: boolean;        // true → multiple correct answers allowed
+  puntos: number;           // Points this question contributes (> 0)
+  opciones: Array<{
+    texto: string;          // Option label (min 1 char)
+    es_correcta: boolean;   // Whether this option is a correct answer
+  }>;
+}
+```
+
+<Warning>
+  The **sum of all `puntos` values across every question in a formulario must equal exactly 10**. The API returns a validation error if the total deviates by more than 0.001.
+</Warning>
+
+Each question must have at least **2 options** and at least **1 correct option**. A single-answer question (`multiple: false`) must have **exactly 1** correct option.
+
+### Example: Two-question form totalling 10 points
+
+```json
+{
+  "titulo": "Quiz — Géneros radiales",
+  "tipo": "formulario",
+  "permite_entrega_tardia": false,
+  "preguntas": [
+    {
+      "enunciado": "¿Qué género radial se caracteriza por la narración en primera persona?",
+      "multiple": false,
+      "puntos": 5,
+      "opciones": [
+        { "texto": "Documental",       "es_correcta": false },
+        { "texto": "Testimonio",       "es_correcta": true  },
+        { "texto": "Radioteatro",      "es_correcta": false }
+      ]
+    },
+    {
+      "enunciado": "Marcá todos los géneros de no-ficción:",
+      "multiple": true,
+      "puntos": 5,
+      "opciones": [
+        { "texto": "Documental",       "es_correcta": true  },
+        { "texto": "Informe radial",   "es_correcta": true  },
+        { "texto": "Radioteatro",      "es_correcta": false }
+      ]
+    }
+  ]
+}
+```
+
+### Auto-Grading Logic
+
+When a student submits their answers via `POST /api/aula/:materiaId/actividades/:actividadId/formulario-entrega`, the `calcularNotaFormulario` function runs immediately:
+
+<Steps>
+  <Step title="Per-question scoring">
+    For each question, the number of correct options selected is divided by the total correct options, then multiplied by the question's `puntos`. Incorrectly selected options reduce the score proportionally. The result is clamped to `[0, pregunta.puntos]`.
+  </Step>
+  <Step title="Total score">
+    All per-question scores are summed and rounded to two decimal places. The final `nota` is clamped to `[0, 10]`.
+  </Step>
+  <Step title="Immediate result">
+    The submission is inserted with `estado: "calificada"` and the computed `nota`. Students receive their `resultados` array in the response — one entry per question showing `puntos_obtenidos` and whether each option was correct.
+  </Step>
+</Steps>
+
+<Tip>
+  Before a student has submitted, the form questions are served with `es_correcta` stripped from each option (via `ocultarRespuestasCorrectas`). After submission, teachers and the submitting student can retrieve full results including correct-answer indicators.
+</Tip>
+
+### Submitting a Formulario
+
+```json
+POST /api/aula/:materiaId/actividades/:actividadId/formulario-entrega
+
+{
+  "respuestas": [
+    {
+      "pregunta_id": "uuid-of-question-1",
+      "opcion_ids": ["uuid-of-selected-option"]
+    },
+    {
+      "pregunta_id": "uuid-of-question-2",
+      "opcion_ids": ["uuid-opt-a", "uuid-opt-b"]
+    }
+  ]
+}
+```
+
+Every question must be answered — the API returns `400 Debés responder todas las preguntas` if any are omitted. Each formulario can only be submitted once per student.
+
+## Grading (entregable_simple)
+
+For file submissions, the teacher assigns a grade manually via:
+
+```json
+PATCH /api/aula/:materiaId/actividades/:actividadId/entregas/:entregaId
+
+{
+  "nota": 8
+}
+```
+
+<ParamField body="nota" type="number" required>
+  Numeric grade. Must be between **1** and **10** inclusive. Decimal values are accepted (e.g. `7.5`).
+</ParamField>
+
+On success the submission's `estado` transitions to `calificada`.
+
+## Teacher View: Submission List
+
+Teachers (and admins) retrieve all submissions for an activity:
+
+```bash
+GET /api/aula/:materiaId/actividades/:actividadId/entregas
+```
+
+Each entry in the response includes the full `estudiante` profile object, the list of `archivos`, the current `estado`, the `nota` (if graded), and a `tardia` boolean flag.
+
+For formulario activities, the equivalent endpoint is:
+
+```bash
+GET /api/aula/:materiaId/actividades/:actividadId/formulario-resultados
+```
+
+This returns every enrolled student alongside their submission (or `null` if they have not yet responded), making it easy to see who still needs to complete the quiz.
+
+## Student View
+
+On the **Actividades** tab, students see each activity with a `mi_entrega` field attached:
+
+```typescript
+interface MiEntregaResumen {
+  estado: string;      // "entregada" | "calificada"
+  nota: number | null;
+  tardia: boolean;
+}
+```
+
+A `null` value means the student has not yet submitted. The `tardia` flag is displayed as a visible badge in the UI so students know their submission was recorded as late.
+
+## Activity Materials (Teacher Attachments)
+
+Teachers can attach reference materials to any `entregable_simple` activity:
+
+```bash
+POST /api/aula/:materiaId/actividades/:actividadId/material
+Content-Type: multipart/form-data
+
+archivos: <file1>, <file2>, ...   # up to 10 files, 20 MB each
+```
+
+Materials appear in the activity detail view as downloadable links for all students.

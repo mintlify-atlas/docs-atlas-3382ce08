@@ -1,0 +1,384 @@
+---
+title: "Authentication Endpoints: Login, Register, and Session"
+sidebarTitle: "Auth"
+description: "REST endpoints under /api/auth for user registration, login, logout, and retrieving the current session. Also covers /api/perfil for profile updates."
+---
+
+The authentication system in NuestraVoz — Campus Virtual is built on Supabase Auth and uses an HTTP-only session cookie (`nuestravoz_session`) to persist login state. All public endpoints (`/register`, `/login`, `/logout`) require no credentials. Endpoints marked **requireAuth** validate the session cookie on every request and reject unauthenticated calls with `401 Unauthorized`. Profile management is handled through the separate `/api/perfil` route, which shares the same auth middleware.
+
+---
+
+## POST /api/auth/register
+
+Registers a new user account. `estudiante` accounts are immediately set to `activo`; `docente` accounts are created with `status: pendiente` and must be approved by an administrator before they can log in.
+
+**Auth:** Public — no cookie required.
+
+### Request body
+
+<ParamField body="nombre" type="string" required>
+  First name. Minimum 2 characters.
+</ParamField>
+
+<ParamField body="apellido" type="string" required>
+  Last name. Minimum 2 characters.
+</ParamField>
+
+<ParamField body="email" type="string" required>
+  Valid email address. Used as the Supabase Auth login identifier.
+</ParamField>
+
+<ParamField body="password" type="string" required>
+  Password. Minimum 6 characters.
+</ParamField>
+
+<ParamField body="rol" type="string" required>
+  Role for the new account. Must be `estudiante` or `docente`.
+</ParamField>
+
+### Response — `201 Created`
+
+<ResponseField name="data" type="object">
+  <Expandable title="fields">
+    <ResponseField name="message" type="string">
+      Confirmation message: `"Cuenta creada. Inicia sesión para continuar."`
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+### Error responses
+
+| Status | Meaning |
+|--------|---------|
+| `400`  | Validation error — `details` field contains Zod flatten output. |
+| `400`  | Email already registered in Supabase Auth. |
+
+### Example
+
+```bash
+curl -X POST https://api.nuestravoz.edu.ar/api/auth/register \
+  -H "Content-Type: application/json" \
+  -d '{
+    "nombre": "Valentina",
+    "apellido": "Giménez",
+    "email": "vgimenez@radio.edu.ar",
+    "password": "secreto123",
+    "rol": "estudiante"
+  }'
+```
+
+```json
+{
+  "data": {
+    "message": "Cuenta creada. Inicia sesión para continuar."
+  }
+}
+```
+
+---
+
+## POST /api/auth/login
+
+Authenticates the user with email and password. On success, writes an HTTP-only session cookie that subsequent authenticated requests must include. The cookie TTL is **30 days** when `remember: true` and **24 hours** otherwise.
+
+**Auth:** Public — no cookie required.
+
+### Request body
+
+<ParamField body="email" type="string" required>
+  Registered email address.
+</ParamField>
+
+<ParamField body="password" type="string" required>
+  Account password. Minimum 6 characters.
+</ParamField>
+
+<ParamField body="remember" type="boolean">
+  When `true`, the session cookie TTL extends to 30 days instead of 24 hours.
+</ParamField>
+
+### Response — `200 OK`
+
+Sets `Set-Cookie: nuestravoz_session=<jwt>; HttpOnly; SameSite=Lax`.
+
+<ResponseField name="data" type="object">
+  <Expandable title="fields">
+    <ResponseField name="id" type="string">
+      UUID of the authenticated user profile.
+    </ResponseField>
+    <ResponseField name="email" type="string">
+      User's email address.
+    </ResponseField>
+    <ResponseField name="nombre" type="string">
+      First name.
+    </ResponseField>
+    <ResponseField name="apellido" type="string">
+      Last name.
+    </ResponseField>
+    <ResponseField name="rol" type="string">
+      Role: `admin`, `docente`, `estudiante`, or `preceptor`.
+    </ResponseField>
+    <ResponseField name="status" type="string">
+      Account status: `activo`, `pendiente`, or `inactivo`.
+    </ResponseField>
+    <ResponseField name="avatar_url" type="string | null">
+      Public URL of the user's avatar image, or `null` if not set.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+### Error responses
+
+| Status | Meaning |
+|--------|---------|
+| `400`  | Validation error on request body. |
+| `401`  | Invalid email or password. |
+| `403`  | Account is `inactivo`, or a `docente` account with `status: pendiente`. |
+
+### Example
+
+```typescript
+const res = await fetch("https://api.nuestravoz.edu.ar/api/auth/login", {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  credentials: "include", // required to store and send the session cookie
+  body: JSON.stringify({
+    email: "vgimenez@radio.edu.ar",
+    password: "secreto123",
+    remember: true,
+  }),
+});
+const { data } = await res.json();
+console.log(data.rol); // "estudiante"
+```
+
+---
+
+## POST /api/auth/logout
+
+Clears the session cookie, effectively ending the user's session. This endpoint always returns `200` regardless of whether a valid session was present.
+
+**Auth:** Public — the cookie is cleared whether or not it was valid.
+
+### Response — `200 OK`
+
+<ResponseField name="data" type="object">
+  <Expandable title="fields">
+    <ResponseField name="message" type="string">
+      `"Sesión cerrada"`
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+### Example
+
+```bash
+curl -X POST https://api.nuestravoz.edu.ar/api/auth/logout \
+  --cookie "nuestravoz_session=<token>"
+```
+
+```json
+{
+  "data": {
+    "message": "Sesión cerrada"
+  }
+}
+```
+
+---
+
+## GET /api/auth/me
+
+Returns the full profile of the currently authenticated user. Includes all profile fields stored in the `profiles` table.
+
+**Auth:** `requireAuth` — valid session cookie required.
+
+### Response — `200 OK`
+
+<ResponseField name="data" type="object">
+  <Expandable title="fields">
+    <ResponseField name="id" type="string">
+      UUID of the profile record.
+    </ResponseField>
+    <ResponseField name="email" type="string">
+      User's email address.
+    </ResponseField>
+    <ResponseField name="nombre" type="string">
+      First name.
+    </ResponseField>
+    <ResponseField name="apellido" type="string">
+      Last name.
+    </ResponseField>
+    <ResponseField name="rol" type="string">
+      Role: `admin`, `docente`, `estudiante`, or `preceptor`.
+    </ResponseField>
+    <ResponseField name="status" type="string">
+      Account status: `activo`, `pendiente`, or `inactivo`.
+    </ResponseField>
+    <ResponseField name="avatar_url" type="string | null">
+      Public URL of avatar, or `null`.
+    </ResponseField>
+    <ResponseField name="dni" type="string | null">
+      National ID number, or `null` if not set.
+    </ResponseField>
+    <ResponseField name="celular" type="string | null">
+      Phone number, or `null` if not set.
+    </ResponseField>
+    <ResponseField name="last_login" type="string | null">
+      ISO 8601 timestamp of the most recent login, or `null`.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+### Error responses
+
+| Status | Meaning |
+|--------|---------|
+| `401`  | No valid session cookie. |
+| `404`  | Profile record not found for the authenticated user ID. |
+
+### Example
+
+```typescript
+const res = await fetch("https://api.nuestravoz.edu.ar/api/auth/me", {
+  credentials: "include",
+});
+const { data } = await res.json();
+console.log(data.last_login); // "2025-03-12T14:22:10.000Z"
+```
+
+---
+
+## GET /api/perfil
+
+Returns the complete profile record for the currently authenticated user. Identical in shape to `GET /api/auth/me` but sourced from the `/api/perfil` router and intended for profile-page use.
+
+**Auth:** `requireAuth` — valid session cookie required.
+
+### Response — `200 OK`
+
+<ResponseField name="data" type="object">
+  Returns the full `Profile` record. See [GET /api/auth/me](#get-apiauthme) for field descriptions.
+</ResponseField>
+
+### Example
+
+```bash
+curl https://api.nuestravoz.edu.ar/api/perfil \
+  --cookie "nuestravoz_session=<token>"
+```
+
+---
+
+## PATCH /api/perfil
+
+Updates one or more mutable profile fields for the authenticated user. All fields are optional; send only the fields you wish to change. If `email` is included, the Supabase Auth identity is also updated.
+
+**Auth:** `requireAuth` — valid session cookie required.
+
+### Request body
+
+<ParamField body="nombre" type="string">
+  Updated first name. Minimum 2 characters.
+</ParamField>
+
+<ParamField body="apellido" type="string">
+  Updated last name. Minimum 2 characters.
+</ParamField>
+
+<ParamField body="dni" type="string">
+  National ID number.
+</ParamField>
+
+<ParamField body="celular" type="string">
+  Phone / mobile number.
+</ParamField>
+
+<ParamField body="email" type="string">
+  Updated email address. Must be a valid email format. Triggers a Supabase Auth email update as well.
+</ParamField>
+
+### Response — `200 OK`
+
+<ResponseField name="data" type="object">
+  Returns the updated `Profile` record. See [GET /api/auth/me](#get-apiauthme) for field descriptions.
+</ResponseField>
+
+### Error responses
+
+| Status | Meaning |
+|--------|---------|
+| `400`  | Validation error on request body. |
+| `400`  | Database-level error (e.g., duplicate email). |
+| `401`  | No valid session cookie. |
+
+### Example
+
+```typescript
+const res = await fetch("https://api.nuestravoz.edu.ar/api/perfil", {
+  method: "PATCH",
+  headers: { "Content-Type": "application/json" },
+  credentials: "include",
+  body: JSON.stringify({
+    celular: "+54 9 11 1234-5678",
+    dni: "38456789",
+  }),
+});
+const { data } = await res.json();
+```
+
+---
+
+## POST /api/perfil/password
+
+Changes the password for the authenticated user. The request must supply the current password (`password`) for verification context and the desired new password (`newPassword`). The actual update is applied via Supabase Auth admin API.
+
+**Auth:** `requireAuth` — valid session cookie required.
+
+### Request body
+
+<ParamField body="password" type="string" required>
+  Current password. Minimum 6 characters. Passed for schema validation; the server uses the admin API to apply the change.
+</ParamField>
+
+<ParamField body="newPassword" type="string" required>
+  New password. Minimum 6 characters.
+</ParamField>
+
+### Response — `200 OK`
+
+<ResponseField name="data" type="object">
+  <Expandable title="fields">
+    <ResponseField name="message" type="string">
+      `"Contraseña actualizada"`
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+### Error responses
+
+| Status | Meaning |
+|--------|---------|
+| `400`  | Validation error on request body. |
+| `400`  | Supabase Auth error (e.g., password too weak). |
+| `401`  | No valid session cookie. |
+
+### Example
+
+```bash
+curl -X POST https://api.nuestravoz.edu.ar/api/perfil/password \
+  -H "Content-Type: application/json" \
+  --cookie "nuestravoz_session=<token>" \
+  -d '{
+    "password": "secreto123",
+    "newPassword": "nuevoSecreto456"
+  }'
+```
+
+```json
+{
+  "data": {
+    "message": "Contraseña actualizada"
+  }
+}
+```
